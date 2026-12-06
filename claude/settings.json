@@ -1,16 +1,17 @@
 {
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
   "statusLine": {
     "type": "command",
     "command": "bash ~/.claude/statusline-command.sh"
   },
+  "outputStyle": "Concise",
+  "advisorModel": "fable",
   "tui": "fullscreen",
   "skipDangerousModePermissionPrompt": true,
-  "permissions": {
-    "defaultMode": "bypassPermissions"
-  },
   "theme": "custom:tomorrow-night-bright",
-  "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true,
   "autoScrollEnabled": false,
-  "outputStyle": "Concise"
+  "remoteControlAtStartup": true,
+  "agentPushNotifEnabled": true
 }
