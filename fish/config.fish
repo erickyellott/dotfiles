@@ -8,6 +8,12 @@ set -gx ENABLE_PROMPT_CACHING_1H 1
 # Only inherited by processes launched from this shell, not e.g. a Hyprland bind.
 set -gx SUDO_ASKPASS $HOME/.local/bin/askpass
 
+# sshd drops COLORTERM, so truecolor apps over SSH fall back to 16 colors.
+# These terminals all support it.
+if not set -q COLORTERM; and string match -qr 'ghostty|kitty|wezterm|alacritty' -- $TERM
+    set -gx COLORTERM truecolor
+end
+
 # Where install.sh links `moon`, used by the greeting in functions/.
 fish_add_path -g $HOME/.local/bin
 
