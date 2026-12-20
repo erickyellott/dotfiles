@@ -23,6 +23,14 @@ Host kanto kanto.local
   User qtbt
   ForwardAgent yes
 
+# erickyellott.com web servers, reached over Tailscale. No agent
+# forwarding: they face the internet.
+Host gyarados
+  User ubuntu
+
+Host magikarp
+  User ubuntu
+
 Host *
   AddKeysToAgent yes
   IdentityFile ~/.ssh/id_ed25519
