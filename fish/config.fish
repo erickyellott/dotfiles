@@ -35,6 +35,13 @@ if status is-interactive
     alias nv "neovide --reuse-instance --new-window"
     alias yolo "claude --dangerously-skip-permissions"
     alias ca "cursor-agent"
+
+    # Forget cached DNS lookups (say, a record that was just created).
+    if test (uname) = Darwin
+        alias flushdns "sudo dscacheutil -flushcache; and sudo killall -HUP mDNSResponder"
+    else
+        alias flushdns "resolvectl flush-caches"
+    end
 end
 
 # Added by OrbStack: command-line tools and integration
