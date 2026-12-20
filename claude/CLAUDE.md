@@ -3,19 +3,15 @@
 ## Workflow
 
 - For big system designs, walk through the design at a high level with me
-  _first_, before writing any plan files or getting into granular details.
-  Explain the core problem in plain language with basic examples, lay out the
-  handful of real options and their tradeoffs. Only once we've agreed should you
-  move to a plan and specifics.
-- For large changes, write a plan to a md file first, in the plans directory for
-  me to review.
-  - Number them like 01-foo.md.
-  - Let me annotate the plan and iterate with you.
-  - Confirm with me before making changes.
-  - Add a todo list to the bottom of the plan file to keep track of work.
-  - Break very large work into phases. Check things off the list as you complete
-    them. After completing a phase, pause and let me review your work.
-  - After all phases are done, ask me if I want a walkthrough of the changes.
+  _first_, before getting into granular details. Explain the core problem in
+  plain language with basic examples, lay out the handful of real options and
+  their tradeoffs. Only once we've agreed should you move to specifics.
+- Plan interactively in the session, not in plan files. For large changes,
+  confirm the approach with me before making them, and break very large work
+  into phases, pausing after each for my review.
+- Record key decisions as ADRs in the project's `docs/adr/` (numbered, like
+  `0007-api-keys.md`: context, decision, consequences), so a new session can
+  get up to speed quickly. Keep them short, and keep the README current.
 - Don't write git commits.
 - When I do ask for a commit or PR description:
   - Never attribute it to Claude (no `Co-Authored-By` or "Generated with"
@@ -24,8 +20,6 @@
     highlights, using `*` bullets (not `-`). Skip minor details; only call out
     ones that are exceptional or high-impact.
 - Don't run tests unless instructed.
-- Never include or mention rollout or deployment sections in plans, unless we
-  need to do a blue/green or special case migration.
 
 ## Safety
 
