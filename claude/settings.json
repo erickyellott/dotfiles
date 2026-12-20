@@ -7,11 +7,17 @@
     "command": "bash ~/.claude/statusline-command.sh"
   },
   "outputStyle": "Concise",
-  "advisorModel": "fable",
+  "clawdFileProgressEnabled": true,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 800000
+    }
+  },
+  "promptSuggestionEnabled": false,
   "tui": "fullscreen",
   "skipDangerousModePermissionPrompt": true,
   "theme": "custom:tomorrow-night-bright",
-  "autoScrollEnabled": false,
+  "autoScrollEnabled": true,
   "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true
 }
