@@ -16,6 +16,14 @@
 - When I do ask for a commit or PR description:
   - Never attribute it to Claude (no `Co-Authored-By` or "Generated with"
     lines).
+  - Subject in [Conventional Commits](https://www.conventionalcommits.org)
+    form, `type(scope): summary`, lowercase after the colon, no period. Types:
+    `feat` (new behavior), `fix` (bug fix), `perf`, `refactor`, `docs`, and
+    `chore`, `build`, `ci`, `test`, `style` for the rest. A `!` after the type
+    (`feat!:`) or a `BREAKING CHANGE:` line marks a breaking change. Release
+    tooling reads these: `fix` is a patch, `feat` a minor, a breaking change
+    a major, and the subjects become the changelog, so write each subject as
+    a changelog line for a reader.
   - Body: 2 short sentences describing the change, then a bulleted list of the
     highlights, using `*` bullets (not `-`). Skip minor details; only call out
     ones that are exceptional or high-impact.
