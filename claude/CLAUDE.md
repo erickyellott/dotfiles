@@ -93,6 +93,14 @@
 
 - When writing md files, linewrap at 80.
 
+## Google Cloud
+
+- Project IDs are `<project>-<6 random hex>` (`openssl rand -hex 3`), with
+  the display name `<project>`: `flexo-0cb4e0` ("flexo"). Add a purpose only
+  when a project needs more than one: `owl-mail-1b13c4` ("owl mail"). IDs are
+  global and permanent, so the hex keeps them unique.
+- Record a project's ID in that repo's `AGENTS.md`.
+
 ## Claude Code settings
 
 - `~/.claude/settings.json` is a symlink to
