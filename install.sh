@@ -301,6 +301,10 @@ link_all() {
     link ghostty/config "$HOME/.config/ghostty/config"
     link "ghostty/config.$OS" "$HOME/.config/ghostty/platform"
   fi
+  if [[ "$OS" == macos ]]; then
+    link_dir rex "$HOME/.config/rex"
+    link_dir rex/themes "$HOME/.config/rex/themes"
+  fi
   link neovide/config.toml "$HOME/.config/neovide/config.toml"
   link k9s/views.yaml "$HOME/.config/k9s/views.yaml"
   link hermes/default.json "$HOME/.config/hermes/default.json"

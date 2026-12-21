@@ -18,6 +18,8 @@ What this sets up
 ====
 
 - **Ghostty** — terminal, Monaco on a Tomorrow Night Bright palette
+- **Rex** — terminal workspace app (macOS), key bindings and theme in
+  `rex/`
 - **fish** — login shell, custom prompt, atuin history search on `Ctrl+R`
 - **Neovim + Neovide** — AstroNvim-based config, macOS-style Cmd/Option
   keybindings, treesitter parsers prebuilt
