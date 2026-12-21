@@ -12,8 +12,12 @@
 - Record key decisions as ADRs in the project's `docs/adr/` (numbered, like
   `0007-api-keys.md`: context, decision, consequences), so a new session can
   get up to speed quickly. Keep them short, and keep the README current.
-- Don't write git commits.
-- When I do ask for a commit or PR description:
+- Commit as you go: a small commit after each working step, on a branch
+  when the repo uses PRs. Before opening a PR or cutting a release, rebase
+  and squash those into logical units, one per change a reader would care
+  about. Only rewrite commits that aren't pushed yet; rewriting pushed ones
+  needs a force push, so confirm that first.
+- For commit messages and PR descriptions:
   - Never attribute it to Claude (no `Co-Authored-By` or "Generated with"
     lines).
   - Subject in [Conventional Commits](https://www.conventionalcommits.org)
