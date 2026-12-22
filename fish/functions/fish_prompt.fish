@@ -17,7 +17,7 @@ function fish_prompt
     if test -n "$SSH_TTY"
         echo -n (set_color -b $host_color black)" $host "(set_color --reset)' '
     else
-        echo -n (set_color $host_color)$host(set_color brblack)' : '
+        echo -n (set_color $host_color)$host(set_color brblack)' • '
     end
     echo -n (set_color -o blue)(prompt_pwd)' '
 
@@ -25,9 +25,9 @@ function fish_prompt
     if fish_is_root_user
         echo -n (set_color -o red)'# '
     else if test $cmd_status -ne 0
-        echo -n (set_color -o red)'• '
+        echo -n (set_color -o red)'❯ '
     else
-        echo -n (set_color -o green)'• '
+        echo -n (set_color -o green)'❯ '
     end
     set_color --reset
 end
