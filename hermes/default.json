@@ -29,15 +29,15 @@
       "row" : 2
     },
     {
-      "app" : "Ghostty",
-      "bundleId" : "com.mitchellh.ghostty",
+      "app" : "Rex",
+      "bundleId" : "com.superlogical.rex",
       "column" : 2,
       "hotkey" : "alt+cmd+j",
       "row" : 2
     },
     {
-      "app" : "Neovide",
-      "bundleId" : "com.neovide.neovide",
+      "app" : "Zed",
+      "bundleId" : "dev.zed.Zed",
       "column" : 3,
       "hotkey" : "alt+cmd+k",
       "row" : 2
