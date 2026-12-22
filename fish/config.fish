@@ -42,6 +42,12 @@ if status is-interactive
     else
         alias flushdns "resolvectl flush-caches"
     end
+
+    # Start in ~/Code, unless the terminal opened somewhere specific, like a
+    # split that keeps its pane's directory.
+    if test "$PWD" = "$HOME"; and test -d ~/Code
+        cd ~/Code
+    end
 end
 
 # Added by OrbStack: command-line tools and integration
