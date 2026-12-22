@@ -15,6 +15,7 @@ Host gengar gengar.local
   ForwardAgent yes
 
 Host shellder shellder.local
+  HostName shellder.local
   User yellott
   ForwardAgent yes
 
