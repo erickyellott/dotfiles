@@ -288,6 +288,7 @@ link_all() {
   link atuin/config.toml "$HOME/.config/atuin/config.toml"
 
   link bin/moon "$HOME/.local/bin/moon"
+  link bin/blackhole "$HOME/.local/bin/blackhole"
 
   # GUI password prompt for `sudo -A` (SUDO_ASKPASS in config.fish).
   link bin/askpass "$HOME/.local/bin/askpass"
