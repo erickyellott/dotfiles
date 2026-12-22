@@ -6,6 +6,7 @@ rex.bind("ctrl+cmd+[", "session.previous")
 rex.bind("ctrl+cmd+]", "session.next")
 rex.bind("alt+shift+tab", "session.previous")
 rex.bind("alt+tab", "session.next")
+rex.bind("shift+cmd+h", "client.host.switch")
 
 rex.action{
   name = "split_balanced",
