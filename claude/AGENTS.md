@@ -58,6 +58,18 @@
   the tool's description say the same, calling out anything destructive. Prefer
   a few small readable commands over one dense one-liner.
 
+## Shell
+
+- Use bash for every command and script, never zsh. Put anything with loops,
+  arrays or tricky quoting in a `.sh` file with `#!/bin/bash` and run that.
+- My terminal is fish, here and over SSH. Commands you give me to run should
+  work in fish; pipe remote scripts to `ssh <host> 'bash -s'`.
+
+## Project instructions
+
+- Use `AGENTS.md` for project instructions, not `CLAUDE.md`. The one exception
+  is `~/.claude/CLAUDE.md`, which links to this file.
+
 ## Model delegation
 
 - When using Opus or higher, delegate appropriate work to Sonnet.

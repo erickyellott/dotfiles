@@ -315,7 +315,7 @@ link_all() {
 
   link_dir zed "$HOME/.config/zed"
 
-  link claude/CLAUDE.md "$HOME/.claude/CLAUDE.md"
+  link claude/AGENTS.md "$HOME/.claude/CLAUDE.md"
   link claude/tomorrow-night-bright.json \
     "$HOME/.claude/themes/tomorrow-night-bright.json"
   link claude/statusline-command.sh "$HOME/.claude/statusline-command.sh"
