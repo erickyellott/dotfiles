@@ -9,6 +9,8 @@ function fish_prompt
             set host_color yellow
         case shellder
             set host_color green
+        case gengar
+            set host_color magenta
     end
 
     # A colored block over SSH, plain colored text otherwise.
