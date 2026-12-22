@@ -32,6 +32,8 @@ What this sets up
   quota usage with the percentage printed inside it (green under 50%, yellow to
   80%, red above). API-key sessions have no quota, so they show accrued cost
   instead.
+- **Pi** — coding agent on local models served from gengar: settings, models, web
+  search (Exa), and a purple take on the Claude Code look. Needs Tailscale.
 - **Hermes** — window manager, installed from its GitHub releases
 - **k9s**, **git** — views, gitconfig, global gitignore
 

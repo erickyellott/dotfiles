@@ -1,0 +1,69 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "gengar": {
+      "baseUrl": "http://gengar:8090/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "compat": {
+        "supportsDeveloperRole": false
+      },
+      "models": [
+        {
+          "id": "qwen4",
+          "name": "Qwen4 35B",
+          "reasoning": true,
+          "contextWindow": 131072,
+          "maxTokens": 16384,
+          "thinkingLevelMap": {
+            "minimal": null,
+            "medium": null,
+            "low": "low",
+            "high": "high",
+            "xhigh": "xhigh"
+          },
+          "input": [
+            "text",
+            "image"
+          ]
+        },
+        {
+          "id": "mistral-5-nano",
+          "name": "Mistral 5 Nano",
+          "reasoning": true,
+          "contextWindow": 131072,
+          "maxTokens": 16384,
+          "thinkingLevelMap": {
+            "minimal": null,
+            "medium": null,
+            "low": "low",
+            "high": "high",
+            "max": "max"
+          },
+          "input": [
+            "text",
+            "image"
+          ]
+        },
+        {
+          "id": "glimmer",
+          "name": "Muse Glimmer 1.5",
+          "reasoning": true,
+          "contextWindow": 131072,
+          "maxTokens": 16384,
+          "thinkingLevelMap": {
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh"
+          },
+          "input": [
+            "text",
+            "image"
+          ]
+        }
+      ]
+    }
+  }
+}

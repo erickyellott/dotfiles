@@ -322,6 +322,13 @@ link_all() {
   link claude/settings.json "$HOME/.claude/settings.json"
   link claude/skills/pin "$HOME/.claude/skills/pin"
 
+  link pi/settings.json "$HOME/.pi/agent/settings.json"
+  link pi/models.json "$HOME/.pi/agent/models.json"
+  link pi/mcp.json "$HOME/.pi/agent/mcp.json"
+  link pi/tomorrow-night-bright.json \
+    "$HOME/.pi/agent/themes/tomorrow-night-bright.json"
+  link pi/claude-look.ts "$HOME/.pi/agent/extensions/claude-look.ts"
+
   if [[ "$OS" == linux ]]; then
     link cosmic/shortcuts \
       "$HOME/.config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom"
