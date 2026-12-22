@@ -12,8 +12,8 @@ StartLimitBurst=5
 Type=simple
 
 # Needs a TTY (script provides one) and remoteControlAtStartup set in
-# ~/.claude/settings.json. Use mise's "latest" path, not a versioned one.
-ExecStart=script -qfc "%h/.local/share/mise/installs/claude/latest/claude remote-control --name gengar --permission-mode bypassPermissions" /dev/null
+# ~/.claude/settings.json. claude is the claude-code package.
+ExecStart=script -qfc "/usr/bin/claude remote-control --name gengar --permission-mode bypassPermissions" /dev/null
 
 WorkingDirectory=%h/Code
 
