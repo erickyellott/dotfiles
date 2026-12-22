@@ -282,6 +282,7 @@ link_all() {
       link systemd/llm.service "$HOME/.config/systemd/user/llm.service"
       link llm/models.ini "$HOME/models/models.ini"
       link llm/mise.toml "$HOME/.config/mise/conf.d/llm.toml"
+      link omarchy/uwsm/20-igpu "$HOME/.config/uwsm/env.d/20-igpu"
     fi
     unlink_file \
       "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control.plist"

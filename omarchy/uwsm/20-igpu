@@ -1,0 +1,6 @@
+# gengar: run the desktop on the motherboard's graphics, where the monitor is
+# plugged in, so the whole RX 9070 XT is free for local models. card numbers can
+# change between boots, so find it by PCI address. Takes effect at login.
+igpu=/dev/dri/by-path/pci-0000:7c:00.0-card
+[ -e "$igpu" ] && export AQ_DRM_DEVICES="$(readlink -f "$igpu")"
+unset igpu
