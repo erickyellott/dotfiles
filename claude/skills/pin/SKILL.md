@@ -18,7 +18,9 @@ python3 ~/.claude/skills/pin/pin.py add "<title>" --remote session_...
   conversation. Pinning again updates the existing pin.
 - To pin a different session, find its `session_...` ID with the
   claude-code-remote `list_sessions` tool, paging until it is found, then use
-  `--remote`. If several match, ask which one.
+  `--remote`. If several match, ask which one. If its transcript is on this
+  machine (`~/.claude/projects/*/<id>.jsonl`, matched by `bridgeSessionId`), add
+  `--local <id> --cwd <dir>` to include a resume command.
 - For `list`, show each pin as a markdown link to its URL so it can be tapped
   on a phone, with the resume command when there is one.
 - For `rm`, run `list` first unless given an exact title or number.

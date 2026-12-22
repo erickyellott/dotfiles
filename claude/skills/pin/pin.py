@@ -50,7 +50,10 @@ def add(args):
     if args.remote:
         if not args.remote.startswith("session_"):
             sys.exit("--remote takes a session_... ID")
-        local, remote, cwd = None, args.remote, None
+        local, remote = args.local, args.remote
+        cwd = os.path.abspath(args.cwd) if local else None
+    elif args.local:
+        sys.exit("--local needs --remote")
     else:
         local, remote, cwd = current_session()
 
@@ -94,6 +97,8 @@ def main():
     p = commands.add_parser("add")
     p.add_argument("title")
     p.add_argument("--remote")
+    p.add_argument("--local")
+    p.add_argument("--cwd", default=".")
     p = commands.add_parser("rm")
     p.add_argument("target")
     commands.add_parser("list")
