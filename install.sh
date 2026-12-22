@@ -320,6 +320,7 @@ link_all() {
     "$HOME/.claude/themes/tomorrow-night-bright.json"
   link claude/statusline-command.sh "$HOME/.claude/statusline-command.sh"
   link claude/settings.json "$HOME/.claude/settings.json"
+  link claude/skills/pin "$HOME/.claude/skills/pin"
 
   if [[ "$OS" == linux ]]; then
     link cosmic/shortcuts \

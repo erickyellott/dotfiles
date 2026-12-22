@@ -24,7 +24,7 @@ What this sets up
 - **Neovim + Neovide** — AstroNvim-based config, macOS-style Cmd/Option
   keybindings, treesitter parsers prebuilt
 - **Zed** — settings and keymap
-- **Claude Code** — global instructions, settings, theme, status line.
+- **Claude Code** — global instructions, settings, theme, status line, `/pin`.
   `~/.claude/settings.json` is a symlink, so `/config` and permission
   changes land in this repo.
 
