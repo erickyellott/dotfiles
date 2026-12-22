@@ -277,6 +277,12 @@ link_all() {
       "$HOME/.config/systemd/user/claude-remote-control-restart.path"
     link systemd/claude-remote-control-restart.service \
       "$HOME/.config/systemd/user/claude-remote-control-restart.service"
+    # Model server. Needs the models in place; see README.
+    if [[ "$(uname -n)" == gengar ]]; then
+      link systemd/llm.service "$HOME/.config/systemd/user/llm.service"
+      link llm/models.ini "$HOME/models/models.ini"
+      link llm/mise.toml "$HOME/.config/mise/conf.d/llm.toml"
+    fi
     unlink_file \
       "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control.plist"
     unlink_file \

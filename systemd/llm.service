@@ -1,0 +1,12 @@
+# Local models on gengar (llama.cpp), on localhost only. Tailscale
+# serves it to the tailnet. Models load on first use. gengar only.
+[Unit]
+Description=llama.cpp model server
+
+[Service]
+ExecStart=%h/.local/share/mise/shims/llama-server --models-preset %h/models/models.ini --models-max 1 --host 127.0.0.1 --port 8090
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

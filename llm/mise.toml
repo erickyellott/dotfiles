@@ -1,0 +1,11 @@
+# llama.cpp for gengar's model server. Follows new builds a week late, so bad
+# ones have time to be noticed. Only this tool waits, even when `omarchy update`
+# runs mise without a delay. A new build is used after:
+#   systemctl --user restart llm
+# To go back, set version to a build number, such as "13604", and restart.
+[tools."github:ggml-org/llama.cpp"]
+version = "latest"
+minimum_release_age = "7d"
+version_prefix = "b"
+prerelease = true
+asset_pattern = "llama-*-bin-ubuntu-vulkan-x64.tar.gz"

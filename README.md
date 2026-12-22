@@ -34,6 +34,20 @@ What this sets up
   instead.
 - **Pi** — coding agent on local models served from gengar: settings, models, web
   search (Exa), and a purple take on the Claude Code look. Needs Tailscale.
+- **llama.cpp on gengar** — `systemd/llm.service` serves the models tuned in
+  `llm/models.ini` and frees the GPU after 30 idle minutes. It listens on
+  localhost, and Tailscale shares it as `http://gengar:8090`. mise installs
+  llama.cpp (`llm/mise.toml`), a week behind new builds, since the `llama-cpp`
+  package is too old for these models. It expects the models in `~/models`. To
+  enable it:
+
+  ```bash
+  mise install
+  loginctl enable-linger
+  systemctl --user enable --now llm
+  tailscale serve --bg --tcp=8090 tcp://127.0.0.1:8090
+  ```
+
 - **Hermes** — window manager, installed from its GitHub releases
 - **k9s**, **git** — views, gitconfig, global gitignore
 
