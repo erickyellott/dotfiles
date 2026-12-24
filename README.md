@@ -48,6 +48,13 @@ What this sets up
   tailscale serve --bg --tcp=8090 tcp://127.0.0.1:8090
   ```
 
+  `drama-3` makes speech instead of text. Directions go in square brackets:
+
+  ```bash
+  curl http://gengar:8090/tts -H 'Content-Type: application/json' -o out.wav \
+    -d '{"model": "drama-3", "input": "[warm, unhurried] Look up.", "n_predict": 1500}'
+  ```
+
 - **Hermes** — window manager, installed from its GitHub releases
 - **k9s**, **git** — views, gitconfig, global gitignore
 
