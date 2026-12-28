@@ -13,6 +13,9 @@
 - Commit after each working step, on a branch when the repo uses PRs. Before a
   PR or release, rebase and squash into one commit per change a reader would
   care about. Only rewrite unpushed commits.
+- Don't default to git worktrees. Work in the repo's own checkout, on a branch
+  cut from the latest `main`/`master`. If a worktree is really needed, put it in
+  `~/Code/worktrees/<repo>-<slug>` and remove it once its PR merges or closes.
 - Don't run tests unless instructed.
 
 ## Commits and PRs
