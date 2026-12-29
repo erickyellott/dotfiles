@@ -39,7 +39,7 @@
 			b=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); \
 		fi; \
 		b=${b#origin/}; \
-		[ -n \"$b\" ] || b=master; \
+		[ -n \"$b\" ] || b=main; \
 		if [ \"$(git symbolic-ref --quiet --short HEAD 2>/dev/null)\" = \"$b\" ]; then \
 			git pull --ff-only origin \"$b\"; \
 		else \
@@ -65,7 +65,7 @@
 	helper = osxkeychain
 
 [init]
-	defaultBranch = master
+	defaultBranch = main
 
 [commit]
 	gpgsign = true
