@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pin, name and tidy Claude Code sessions on this machine.
 
-pins                  browse pins, suggestions and the archive
-pins <title>          resume a pinned thread
+pins                  browse open, pinned, suggested and archived threads
+pins <title>          resume a pinned thread, or jump to it if it's open
 pins list             print pins
 pins suggest          print threads that look worth pinning
 pins clean            archive old unpinned threads (asks first)
@@ -24,6 +24,7 @@ import re
 import shlex
 import shutil
 import socket
+import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -229,17 +230,36 @@ def ago(age):
 
 
 def running():
-    ids = set()
+    """Open sessions: {id: state}, from the files each claude process keeps."""
+    found = {}
     for path in (CLAUDE / "sessions").glob("*.json"):
         try:
             state = json.loads(path.read_text())
             os.kill(state["pid"], 0)
-        except (ProcessLookupError, ValueError, KeyError):
-            continue
-        except OSError:
+        except PermissionError:
             pass
-        ids.add(state.get("sessionId"))
-    return ids
+        except (OSError, ValueError, KeyError):
+            continue
+        found[state.get("sessionId")] = state
+    return found
+
+
+def jump(state):
+    """Focus the Rex pane an open session runs in. Returns an error or None."""
+    # The pane is only recorded in the process's environment.
+    ps = ["ps", "eww", "-o", "command=", "-p", str(state["pid"])]
+    env = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
+    pane = re.search(r"\bREX_BLOCK=(block:[\w-]+)", env)
+    if not pane:
+        if remote := state.get("bridgeSessionId"):
+            return f"not in a Rex tab: claude.ai/code/{remote}"
+        return "it's open, but not in a Rex tab"
+    try:
+        focus = ["rex", "focus", pane[1]]
+        done = subprocess.run(focus, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        return "it's open, but rex isn't on the PATH"
+    return done.stderr.strip().split("\n")[0] if done.returncode else None
 
 
 def find(target, root=PROJECTS):
@@ -262,7 +282,9 @@ def worth_pinning(pins, sessions=None):
     pinned = {p.get("local") for p in pins}
     dismissed = read_json(DISMISSED, {})
     picks = []
-    for s in sessions or map(Session, transcripts().values()):
+    if sessions is None:
+        sessions = map(Session, transcripts().values())
+    for s in sessions:
         seen = dismissed.get(s.id)
         hidden = seen and s.last <= datetime.fromisoformat(seen)
         if s.id not in pinned and s.prompts >= MIN_MESSAGES and not hidden:
@@ -499,6 +521,8 @@ def resume(pin):
     local = pin.get("local")
     if not local:
         sys.exit(f"not on this machine: https://claude.ai/code/{pin['remote']}")
+    if state := running().get(local):
+        sys.exit(jump(state))
     if local not in transcripts():
         backup = transcripts(BACKUP).get(local) or transcripts(ARCHIVE).get(local)
         if not backup:
@@ -537,7 +561,7 @@ def cmd_suggest(args):
 def cmd_clean(args):
     pins = load()
     refresh(pins)
-    keep = {p.get("local") for p in pins} | running()
+    keep = {p.get("local") for p in pins} | set(running())
     keep.add(os.environ.get("CLAUDE_CODE_SESSION_ID"))
     old = [Session(p) for i, p in transcripts().items() if i not in keep]
     old = [s for s in old if s.age >= timedelta(days=args.days)]
@@ -623,7 +647,7 @@ class Browser:
 
     # Non-breaking spaces keep each key with its label when the row wraps.
     KEYS = (
-        "enter\xa0resume p\xa0pin/unpin r\xa0rename a\xa0archive x\xa0hide "
+        "enter\xa0open p\xa0pin/unpin r\xa0rename a\xa0archive x\xa0hide "
         "u\xa0undo tab\xa0archived q\xa0quit"
     )
     ARCHIVE_KEYS = "enter\xa0restore u\xa0undo tab\xa0back q\xa0quit"
@@ -679,8 +703,20 @@ class Browser:
             pinned.append(Row(session, pin))
         oldest = datetime.min.replace(tzinfo=timezone.utc)
         pinned.sort(key=lambda r: r.session.last if r.session else oldest, reverse=True)
-        picks = worth_pinning(self.pins, list(self.sessions.values()))
-        return [("PINNED", pinned), ("SUGGESTED", [Row(s) for s in picks])]
+        shown = {row.id for row in pinned}
+        opened = [r for r in pinned if r.id in self.live]
+        opened += [
+            Row(s)
+            for i, s in self.sessions.items()
+            if i in self.live and i not in shown
+        ]
+        opened.sort(key=lambda r: r.session.last if r.session else oldest, reverse=True)
+        closed = [s for i, s in self.sessions.items() if i not in self.live]
+        return [
+            ("OPEN", opened),
+            ("PINNED", [r for r in pinned if r.id not in self.live]),
+            ("SUGGESTED", [Row(s) for s in worth_pinning(self.pins, closed)]),
+        ]
 
     # Drawing
 
@@ -750,7 +786,9 @@ class Browser:
             detail = "other machine"
             if s := row.session:
                 detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
-                detail += "  open" if s.id in self.live else ""
+                if state := self.live.get(s.id):
+                    detail += "  working" if state.get("status") == "busy" else "  idle"
+                    detail += ", pinned" if row.pin else ""
             self.put(y, column + 4, detail, 0 if current else curses.A_DIM)
         self.put(self.message_row, 1, self.message, yellow)
         for y, line in enumerate(keys, self.message_row + 1):
@@ -804,7 +842,7 @@ class Browser:
         if not row.session:
             self.message = f"not on this machine: claude.ai/code/{row.pin['remote']}"
         elif row.id in self.live:
-            self.message = f"{row.name} is already open somewhere"
+            self.message = jump(self.live[row.id]) or f"jumped to {row.name}"
         else:
             cwd = row.session.cwd or str(Path.home())
             return row.pin or {"local": row.id, "cwd": cwd}

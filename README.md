@@ -36,8 +36,8 @@ What this sets up
   `pins` manages threads on the current machine, from any directory:
 
   ```bash
-  pins                  # browse pins, suggestions and the archive
-  pins flexo            # resume that one
+  pins                  # browse open, pinned, suggested and archived threads
+  pins flexo            # resume that one, or jump to its Rex tab if open
   pins clean            # archive unpinned threads idle for 7+ days (asks first)
   pins restore          # bring one back
   pins rename <thread> <name>
