@@ -328,6 +328,7 @@ link_all() {
   link claude/statusline-command.sh "$HOME/.claude/statusline-command.sh"
   link claude/settings.json "$HOME/.claude/settings.json"
   link claude/skills/pin "$HOME/.claude/skills/pin"
+  link claude/skills/pin/pin.py "$HOME/.local/bin/pins"
 
   link pi/settings.json "$HOME/.pi/agent/settings.json"
   link pi/models.json "$HOME/.pi/agent/models.json"

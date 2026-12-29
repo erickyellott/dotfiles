@@ -32,6 +32,22 @@ What this sets up
   quota usage with the percentage printed inside it (green under 50%, yellow to
   80%, red above). API-key sessions have no quota, so they show accrued cost
   instead.
+
+  `pins` manages threads on the current machine, from any directory:
+
+  ```bash
+  pins                  # pick a pinned thread and resume it
+  pins flexo            # resume that one
+  pins suggest          # busy threads that look worth pinning
+  pins clean            # archive unpinned threads idle for 7+ days (asks first)
+  pins restore          # bring one back
+  pins rename <thread> <name>
+  ```
+
+  `/pin` does the same from inside Claude. Claude Code deletes transcripts after
+  90 idle days (`cleanupPeriodDays`); pinned and archived threads are kept
+  outside its reach. A hook has Claude name any thread used on a second day,
+  unless it already has a name.
 - **Pi** — coding agent on local models served from gengar: settings, models, web
   search (Exa), and a purple take on the Claude Code look. Needs Tailscale.
 - **llama.cpp on gengar** — `systemd/llm.service` serves the models tuned in
