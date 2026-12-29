@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Claude Code status line
-# Shows: dir-name [model]  ctx bar  5h/7d quota bars (sub) or cost (api key)
+# Shows: thread name  dir-name [model]  ctx bar  5h/7d quota bars (sub) or cost (api key)
 
 input=$(cat)
 
 CYAN=$'\033[96m'
+GREEN=$'\033[92m'
 YELLOW=$'\033[93m'
 RESET=$'\033[0m'
 SEP='│'
@@ -49,6 +50,12 @@ meter() {
 model=$(echo "$input" | jq -r '.model.display_name' |
   sed -e 's/ *([^)]*)//g' -e 's/ *[0-9][0-9.]*$//' | tr '[:upper:]' '[:lower:]')
 dir=$(basename "$(echo "$input" | jq -r '.workspace.current_dir')")
+
+# The name set with /rename or `pins rename`, else Claude's own title. A new name
+# reaches an open session with its next message.
+name=$(echo "$input" | jq -r '.session_name // empty')
+[ "${#name}" -gt 32 ] && name="${name:0:31}…"
+[ -n "$name" ] && name="${GREEN}${name}${RESET} ${SEP} "
 
 used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 ctx=$(meter "ctx" "$used_pct" "$LABEL_CTX" "$FILL_CTX")
@@ -97,6 +104,6 @@ else
   extra=$(printf '$%.2f' "${cost:-0}")
 fi
 
-printf '%s%s%s %s %s%s%s %s %s %s %s\n' \
+printf '%s%s%s%s %s %s%s%s %s %s %s %s\n' "$name" \
   "$YELLOW" "$dir" "$RESET" "$SEP" "$CYAN" "$model" "$RESET" \
   "$SEP" "$ctx" "$SEP" "$extra"

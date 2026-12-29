@@ -31,11 +31,15 @@ CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS = CLAUDE / "projects"
 PINS = CLAUDE / "pins.json"
 DISMISSED = CLAUDE / "pins-dismissed.json"
+# One file per session: its message count and the name `pins rename` gave it, so
+# the hook knows when to check and can tell Claude's names from the user's own.
+NAMES = CLAUDE / "pins-names"
 # Outside projects/, so Claude Code's cleanupPeriodDays never reaches them.
 ARCHIVE = CLAUDE / "sessions-archive"
 BACKUP = CLAUDE / "pins-backup"
 
 GRACE_DAYS = 7
+CHECK_EVERY = 10  # messages between checks that a name still fits
 NAME_WORDS = 4
 FILLER = set(
     "a an and at by during for from in into my of off on or our the to via vs with".split()
@@ -107,11 +111,23 @@ def back_up(session_id, source=None):
         os.link(file, link)
 
 
-def back_up_pins(pins):
+def refresh(pins):
+    """Back up pinned threads, and retitle pins whose thread was renamed."""
     found = transcripts()
+    changed = False
     for pin in pins:
-        if pin.get("local") in found:
-            back_up(pin["local"], found[pin["local"]])
+        path = found.get(pin.get("local"))
+        if not path:
+            continue
+        back_up(pin["local"], path)
+        name = transcript_name(path)
+        if name and name != pin.get("name"):
+            if "name" in pin:
+                pin["title"] = name
+            pin["name"] = name
+            changed = True
+    if changed:
+        save(pins)
 
 
 def bring_back(transcript):
@@ -256,7 +272,7 @@ def short_name(title):
     return " ".join(kept[:NAME_WORDS]).strip(" .,:;-")
 
 
-def set_name(session, name):
+def set_name(session, name, auto=False):
     """Append the records /rename writes. An open session picks it up from the
     name hook on its next prompt."""
     stat = session.path.stat()
@@ -272,44 +288,88 @@ def set_name(session, name):
     with session.path.open("a") as f:
         f.write(text)
     os.utime(session.path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    state = read_json(name_file(session.id), {})
+    state.update(name=name, before=session.custom, auto=auto)
+    write_json(name_file(session.id), state)
+
+
+def name_file(session_id):
+    NAMES.mkdir(exist_ok=True)
+    return NAMES / f"{session_id}.json"
+
+
+def transcript_name(path):
+    """The last name written to a transcript, if any."""
+    name = None
+    if path.exists():
+        with path.open("rb") as lines:
+            for line in lines:
+                if b'"custom-title"' in line:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if entry.get("type") == "custom-title":
+                        name = entry.get("customTitle")
+    return name
+
+
+def is_script():
+    """True for claude -p. Threads started from the phone also look like that,
+    apart from being marked as a bridge."""
+    entry = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
+    kind = os.environ.get("CLAUDE_CODE_ENVIRONMENT_KIND")
+    return entry.startswith("sdk") and kind != "bridge"
 
 
 def hook_name():
-    """UserPromptSubmit hook: once an unnamed thread is used on a second day,
-    ask Claude to name it. Names that are already set are left alone."""
+    """UserPromptSubmit hook: every so often, have Claude name the thread or check
+    that the name it chose still fits. Names the user set are left alone."""
     event = json.load(sys.stdin)
-    path = Path(event["transcript_path"])
-    if event.get("session_title") or not path.exists():
+    if is_script() or event.get("prompt", "").startswith(("<", "[SYSTEM")):
         return
-    started = name = None
-    with path.open("rb") as lines:
-        for line in lines:
-            if started and b'"custom-title"' not in line:
-                continue
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if not started and entry.get("timestamp"):
-                started = local_time(entry["timestamp"]).date()
-            if entry.get("type") == "custom-title":
-                name = entry.get("customTitle")
-    if name:
-        # Set by `pins rename` while the thread was open; show it there too.
-        output = {"sessionTitle": name}
-    elif started and started < date.today():
-        script = shlex.quote(str(Path(__file__).absolute()))
-        output = {
-            "additionalContext": "This thread has been used on more than one day and "
-            "has no name. Alongside the user's request, name it after its overall "
-            "topic in 2-4 lowercase words, the shorter the better, by running: "
-            f'python3 {script} rename {path.stem} "<name>". '
-            "No need to discuss it."
-        }
-    else:
-        return
-    output["hookEventName"] = "UserPromptSubmit"
-    print(json.dumps({"hookSpecificOutput": output}))
+    session_id, title = event["session_id"], event.get("session_title")
+    state = read_json(name_file(session_id), {})
+    name, output = state.get("name"), {}
+
+    if name and title != name and title in (None, state["before"]):
+        # Renamed while open: the running session doesn't know yet.
+        output["sessionTitle"] = title = name
+    elif not title and (title := transcript_name(Path(event["transcript_path"]))):
+        output["sessionTitle"] = title
+    if title and title == name:
+        state["before"] = name
+
+    if not title or (title == name and state["auto"]):
+        today = date.today().isoformat()
+        count = state["messages"] = state.get("messages", 0) + 1
+        due = (
+            count - state.get("checked", 0) >= CHECK_EVERY
+            or state.get("day", today) != today
+            or (not title and count in (1, 3))
+        )
+        state["day"] = today
+        if due:
+            state["checked"] = count
+            script = shlex.quote(str(Path(__file__).absolute()))
+            command = f'python3 {script} rename --auto {session_id} "<name>"'
+            style = "2-4 lowercase words, the shorter the better"
+            output["additionalContext"] = (
+                f"This thread is named {json.dumps(title)}. If its main topic has "
+                f"moved on, rename it ({style}): {command}. A side question isn't "
+                "a new topic. No need to discuss it."
+                if title
+                else "This thread has no name yet. If its main topic is clear, name "
+                f"it ({style}) so the user can find it later: {command}. "
+                "Otherwise leave it; you'll be asked again. No need to discuss it."
+            )
+        write_json(name_file(session_id), state)
+    elif output and name:
+        write_json(name_file(session_id), state)
+
+    if output:
+        output["hookEventName"] = "UserPromptSubmit"
+        print(json.dumps({"hookSpecificOutput": output}))
 
 
 # --- picking ------------------------------------------------------------------
@@ -432,7 +492,7 @@ def cmd_rm(args):
 
 def cmd_list(args):
     pins = load()
-    back_up_pins(pins)
+    refresh(pins)
     for i, pin in enumerate(pins, 1):
         show(i, pin)
     if not pins:
@@ -441,7 +501,7 @@ def cmd_list(args):
 
 def open_pin(target):
     pins = load()
-    back_up_pins(pins)
+    refresh(pins)
     if target:
         pin = match_pin(pins, target)
     else:
@@ -516,7 +576,7 @@ def cmd_clean(args):
     if interactive():
         cmd_suggest(args)
     pins = load()
-    back_up_pins(pins)
+    refresh(pins)
     keep = {p.get("local") for p in pins} | running()
     keep.add(os.environ.get("CLAUDE_CODE_SESSION_ID"))
     old = [Session(p) for i, p in transcripts().items() if i not in keep]
@@ -566,11 +626,16 @@ def cmd_restore(args):
 
 def cmd_rename(args):
     session = find(args.thread)
-    set_name(session, args.name)
+    if args.auto and session.custom:
+        ours = read_json(name_file(session.id), {})
+        known = (ours.get("name"), ours.get("before"))
+        if not (ours.get("auto") and session.custom in known):
+            sys.exit(f"the user named this thread {session.custom!r}; leaving it")
+    set_name(session, args.name, args.auto)
     pins = load()
     for pin in pins:
         if pin.get("local") == session.id:
-            pin["title"] = args.name
+            pin["title"] = pin["name"] = args.name
             save(pins)
     print(f"{session.name} -> {args.name}")
 
@@ -605,7 +670,13 @@ def main():
         (["--yes"], {"action": "store_true"}),
     )
     command("restore", cmd_restore, (["thread"], {"nargs": "?"}))
-    command("rename", cmd_rename, (["thread"], {}), (["name"], {}))
+    command(
+        "rename",
+        cmd_rename,
+        (["thread"], {}),
+        (["name"], {}),
+        (["--auto"], {"action": "store_true", "help": argparse.SUPPRESS}),
+    )
     command("hook-name", lambda args: hook_name())
 
     argv = sys.argv[1:]

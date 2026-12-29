@@ -28,8 +28,8 @@ What this sets up
   `~/.claude/settings.json` is a symlink, so `/config` and permission
   changes land in this repo.
 
-  The status line shows the model, directory, and a filling bar for context and
-  quota usage with the percentage printed inside it (green under 50%, yellow to
+  The status line shows the thread name, directory, model, and a filling bar for
+  context and quota usage with the percentage printed inside it (green under 50%, yellow to
   80%, red above). API-key sessions have no quota, so they show accrued cost
   instead.
 
@@ -46,8 +46,9 @@ What this sets up
 
   `/pin` does the same from inside Claude. Claude Code deletes transcripts after
   90 idle days (`cleanupPeriodDays`); pinned and archived threads are kept
-  outside its reach. A hook has Claude name any thread used on a second day,
-  unless it already has a name.
+  outside its reach. A hook has Claude name threads and, every 10 messages or
+  on a new day, rename them if the topic has moved on. Names you set yourself
+  are left alone.
 - **Pi** — coding agent on local models served from gengar: settings, models, web
   search (Exa), and a purple take on the Claude Code look. Needs Tailscale.
 - **llama.cpp on gengar** — `systemd/llm.service` serves the models tuned in
