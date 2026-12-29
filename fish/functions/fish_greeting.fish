@@ -22,16 +22,17 @@ function fish_greeting --description "The moon at its current phase"
         set shade $color
     end
 
-    # Width and padding live in `moon` itself.
+    # Cached flush left, then centered for this terminal below.
+    set -l cols 58
     set -l dir $HOME/.cache/moon
-    set -l cache $dir/(date +%F)-$aspect-$shade.txt
+    set -l cache $dir/(date +%F)-$shade-$aspect.txt
 
     if not test -s $cache
         command -q moon; or return
         command mkdir -p $dir
         # Write via a pid-suffixed temp so two shells starting at once cannot
         # read a half-written moon.
-        if command moon --aspect $aspect --color $shade >$cache.$fish_pid 2>/dev/null
+        if command moon --cols $cols --pad 0 --aspect $aspect --color $shade >$cache.$fish_pid 2>/dev/null
             command mv -f $cache.$fish_pid $cache
         else
             command rm -f $cache.$fish_pid
@@ -41,6 +42,8 @@ function fish_greeting --description "The moon at its current phase"
     end
 
     set_color $color
-    command cat $cache
+    set -l pad (math "max(0, floor(($COLUMNS - $cols) / 2))")
+    set -l margin (string repeat -n $pad ' ')
+    string replace -r '^(?=.)' -- "$margin" <$cache
     set_color normal
 end
