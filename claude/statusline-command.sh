@@ -4,7 +4,7 @@
 
 input=$(cat)
 
-PINK=$'\033[38;2;216;160;192m' # the theme's pink, #d8a0c0
+YELLOW=$'\033[93m'
 RESET=$'\033[0m'
 SEP='│'
 
@@ -48,7 +48,7 @@ meter() {
 # reaches an open session with its next message.
 name=$(echo "$input" | jq -r '.session_name // empty')
 [ "${#name}" -gt 32 ] && name="${name:0:31}…"
-[ -n "$name" ] && name="${PINK}${name}${RESET} ${SEP} "
+[ -n "$name" ] && name="${YELLOW}${name}${RESET} ${SEP} "
 
 used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 ctx=$(meter "ctx" "$used_pct" "$LABEL_CTX" "$FILL_CTX")
