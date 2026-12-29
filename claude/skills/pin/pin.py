@@ -43,6 +43,7 @@ GRACE_DAYS = 7
 SUGGESTIONS = 20
 MIN_MESSAGES = 5
 HALF_LIFE_DAYS = 14  # how fast an unused thread stops being suggested
+REFRESH_SECONDS = 5
 CHECK_EVERY = 10  # messages between checks that a name still fits
 NAME_WORDS = 4
 FILLER = set(
@@ -632,16 +633,39 @@ class Browser:
         self.selected, self.top = 0, 0
         self.message = ""
         self.undos = []
-        self.pins = load()
-        refresh(self.pins)
-        self.live = running()
+        self.pins = []
+        self.cache = {}
+        self.sessions = {}
+        self.follow = None  # thread to keep selected when the order changes
         self.reload()
 
+    def read(self, path):
+        """Threads are only read again when their file has changed."""
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if self.cache.get(path, (None,))[0] != stamp:
+            self.cache[path] = (stamp, Session(path))
+        return self.cache[path][1]
+
     def reload(self):
-        """Read every thread again; only needed after files move."""
-        self.sessions = {i: Session(p) for i, p in transcripts().items()}
-        self.archived = [Session(p) for p in transcripts(ARCHIVE).values()]
+        before = self.sessions
+        self.sessions = {i: self.read(p) for i, p in transcripts().items()}
+        self.archived = [self.read(p) for p in transcripts(ARCHIVE).values()]
         self.archived.sort(key=lambda s: s.last, reverse=True)
+        self.live = running()
+        # In place, since undo steps hold on to this list.
+        self.pins[:] = load()
+        ids = [p.get("local") for p in self.pins]
+        if any(before.get(i) is not self.sessions.get(i) for i in ids):
+            refresh(self.pins)
+
+    def tick(self):
+        if self.rows:
+            self.follow = self.rows[self.selected].id
+        try:
+            self.reload()
+        except (OSError, ValueError):
+            pass  # a file moved or was half-written; the next tick gets it
 
     def sections(self):
         if self.archive:
@@ -669,7 +693,11 @@ class Browser:
         curses.init_pair(2, curses.COLOR_BLUE + bright, -1)
         while True:
             self.draw()
+            screen.timeout(REFRESH_SECONDS * 1000)
             key = screen.getch()
+            if key == -1:
+                self.tick()
+                continue
             self.message = ""
             if key in (ord("q"), 27):
                 return None
@@ -697,6 +725,10 @@ class Browser:
             for row in rows:
                 lines.append(("", 0, row))
                 self.rows.append(row)
+        ids = [row.id for row in self.rows]
+        if self.follow in ids:
+            self.selected = ids.index(self.follow)
+        self.follow = None
         self.selected = max(0, min(self.selected, len(self.rows) - 1))
         if self.rows:
             row = self.rows[self.selected]
@@ -778,6 +810,10 @@ class Browser:
             return row.pin or {"local": row.id, "cwd": cwd}
         return None
 
+    def unpin(self, session_id):
+        for pin in [p for p in self.pins if p.get("local") == session_id]:
+            unpin(self.pins, pin)
+
     def repin(self, pin, index):
         self.pins.insert(index, pin)
         save(self.pins)
@@ -786,8 +822,8 @@ class Browser:
 
     def pin(self, row):
         if not row.pin:
-            pin = pin_session(self.pins, row.session)
-            self.did(f"pinned {row.name}", lambda: unpin(self.pins, pin))
+            pin_session(self.pins, row.session)
+            self.did(f"pinned {row.name}", lambda: self.unpin(row.id))
             return
         index = self.pins.index(row.pin)
         if unpin(self.pins, row.pin):
@@ -853,6 +889,7 @@ class Browser:
     def ask(self, label, text):
         """A one-line editor on the message row. Escape cancels."""
         curses.curs_set(1)
+        self.screen.timeout(-1)
         while True:
             y = self.message_row
             self.screen.move(y, 0)
