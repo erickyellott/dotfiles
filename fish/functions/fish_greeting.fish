@@ -10,6 +10,8 @@ function fish_greeting --description "The moon at its current phase"
     set -q moon_greeting; and test "$moon_greeting" = 0; and return
 
     set -l aspect 2.35
+    # Rex's cells are squatter than Ghostty's.
+    set -q REX_BLOCK; and set aspect 2.0
     set -q moon_aspect; and set aspect $moon_aspect
 
     set -l color (host_color --hex)
