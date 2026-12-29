@@ -241,8 +241,6 @@ def draw(cols, phase, aspect):
 def shade(cols, phase, aspect):
     """Brightness on a grid of 2x2 pixels per cell; None is off the disc."""
     rows = int(round(cols / aspect))
-    if rows % 2 == 0:
-        rows += 1
     W, H = cols * 2, rows * 2
     lx, lz = math.sin(math.radians(phase)), math.cos(math.radians(phase))
 

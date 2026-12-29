@@ -2,6 +2,7 @@
 # Shaded where the terminal has truecolor, flat braille elsewhere.
 #
 #   set -U moon_greeting 0    turn it off
+#   set -U moon_cols 58       width in columns
 #   set -U moon_aspect 2.4    cell height : width, if the moon looks oblong
 #   set -U moon_color d54e53  any hex, or a fish color name (flat braille)
 #
@@ -23,9 +24,10 @@ function fish_greeting --description "The moon at its current phase"
     end
 
     # Cached flush left, then centered for this terminal below.
-    set -l cols 58
+    set -l cols 42
+    set -q moon_cols; and set cols $moon_cols
     set -l dir $HOME/.cache/moon
-    set -l cache $dir/(date +%F)-$shade-$aspect.txt
+    set -l cache $dir/(date +%F)-$shade-$aspect-$cols.txt
 
     if not test -s $cache
         command -q moon; or return
