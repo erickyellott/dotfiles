@@ -45,8 +45,12 @@ What this sets up
 
   Suggestions favor busy, recent threads. Keys are listed at the bottom of the
   screen; `a` closes an open thread and archives a closed one. `/pin` does the
-  same from inside Claude. Claude Code deletes transcripts after 90 idle days
-  (`cleanupPeriodDays`); pinned and archived threads are kept outside its reach.
+  same from inside Claude.
+
+  Pinned threads are kept forever. Claude Code deletes the rest after 90 idle
+  days (`cleanupPeriodDays`), and `pins` deletes archived ones 90 days after
+  they were archived.
+
   A hook has Claude name threads and, every 10 messages or on a new day, rename
   them if the topic has moved on. Names you set yourself are left alone.
 - **Pi** — coding agent on local models served from gengar: settings, models, web

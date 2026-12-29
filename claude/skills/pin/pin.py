@@ -20,6 +20,7 @@ import curses
 import functools
 import json
 import locale
+import math
 import os
 import re
 import shlex
@@ -41,8 +42,11 @@ NAMES = CLAUDE / "pins-names"
 # Outside projects/, so Claude Code's cleanupPeriodDays never reaches them.
 ARCHIVE = CLAUDE / "sessions-archive"
 BACKUP = CLAUDE / "pins-backup"
+# When each thread was archived: {id: timestamp}
+ARCHIVED = ARCHIVE / "archived.json"
 
 GRACE_DAYS = 7
+ARCHIVE_DAYS = 90  # archived threads are deleted this long after archiving
 SUGGESTIONS = 20
 MIN_MESSAGES = 5
 HALF_LIFE_DAYS = 14  # how fast an unused thread stops being suggested
@@ -101,7 +105,36 @@ def move(transcript, root):
     # Transcript last: if this is interrupted, the thread is still findable.
     for part in reversed(parts(transcript)):
         part.rename(dest / part.name)
+    if root == ARCHIVE:
+        dates = read_json(ARCHIVED, {})
+        dates[transcript.stem] = datetime.now(timezone.utc).isoformat()
+        write_json(ARCHIVED, dates)
     return dest / transcript.name
+
+
+def days_left(dates, session_id):
+    archived = datetime.fromisoformat(dates[session_id])
+    left = archived + timedelta(days=ARCHIVE_DAYS) - datetime.now(timezone.utc)
+    return math.ceil(left / timedelta(days=1))
+
+
+def expire():
+    """Permanently delete threads archived more than ARCHIVE_DAYS ago. One with
+    no recorded date starts its clock now, so it's never deleted early."""
+    found = transcripts(ARCHIVE)
+    if not found:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    recorded = read_json(ARCHIVED, {})
+    dates = {i: recorded.get(i, now) for i in found}
+    keep = {p.get("local") for p in load()} | set(running())
+    for session_id, path in found.items():
+        if session_id not in keep and days_left(dates, session_id) <= 0:
+            for part in parts(path):
+                shutil.rmtree(part) if part.is_dir() else part.unlink()
+            del dates[session_id]
+    if dates != recorded:
+        write_json(ARCHIVED, dates)
 
 
 def back_up(session_id, source=None):
@@ -586,6 +619,7 @@ def cmd_suggest(args):
 
 
 def cmd_clean(args):
+    expire()
     pins = load()
     refresh(pins)
     keep = {p.get("local") for p in pins} | set(running())
@@ -610,7 +644,8 @@ def cmd_clean(args):
             return
     for s in old:
         move(s.path, ARCHIVE)
-    print(f"archived {len(old)}; undo with: pins restore <name>")
+    print(f"archived {len(old)}, to be deleted in {ARCHIVE_DAYS} days")
+    print("bring one back with: pins restore <name>")
 
 
 def cmd_restore(args):
@@ -688,6 +723,7 @@ class Browser:
         self.cache = {}
         self.sessions = {}
         self.follow = None  # thread to keep selected when the order changes
+        expire()
         self.reload()
 
     def read(self, path):
@@ -703,6 +739,7 @@ class Browser:
         self.sessions = {i: self.read(p) for i, p in transcripts().items()}
         self.archived = [self.read(p) for p in transcripts(ARCHIVE).values()]
         self.archived.sort(key=lambda s: s.last, reverse=True)
+        self.dates = read_json(ARCHIVED, {})
         self.live = running()
         # In place, since undo steps hold on to this list.
         self.pins[:] = load()
@@ -776,10 +813,6 @@ class Browser:
         yellow, blue = curses.color_pair(1), curses.color_pair(2)
         self.screen.erase()
         height, width = self.screen.getmaxyx()
-        keys = self.ARCHIVE_KEYS if self.archive else self.KEYS
-        keys = wrap_keys(keys, width - 3)
-        self.message_row = height - 1 - len(keys)
-        self.page = max(1, self.message_row - 1)
         self.rows, lines, at = [], [], 0
         for title, rows in self.sections():
             lines += [("", 0, None)] if lines else []
@@ -793,6 +826,12 @@ class Browser:
             self.selected = ids.index(self.follow)
         self.follow = None
         self.selected = max(0, min(self.selected, len(self.rows) - 1))
+        keys = self.ARCHIVE_KEYS if self.archive else self.KEYS
+        opened = self.rows and self.rows[self.selected].id in self.live
+        keys = keys.replace("close/archive", "close" if opened else "archive")
+        keys = wrap_keys(keys, width - 3)
+        self.message_row = height - 1 - len(keys)
+        self.page = max(1, self.message_row - 1)
         if self.rows:
             row = self.rows[self.selected]
             at = next(i for i, line in enumerate(lines) if line[2] is row)
@@ -813,6 +852,8 @@ class Browser:
             detail = "other machine"
             if s := row.session:
                 detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
+                if self.archive and s.id in self.dates:
+                    detail += f"  deletes in {days_left(self.dates, s.id)}d"
                 if state := self.live.get(s.id):
                     status = "working" if state.get("status") == "busy" else "idle"
                     detail += f"  {where(state['pid'])[0]:<6}  {status}"

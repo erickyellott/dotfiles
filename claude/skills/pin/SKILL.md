@@ -32,7 +32,7 @@ pins rename <thread> "<name>"
 - Plain `pins` opens a full-screen browser, so it's for the user, not for you.
 - For `clean`, run `suggest` and the preview, show the user both, and wait for a
   yes before running it with `--yes`. It moves threads to
-  `~/.claude/sessions-archive/`; nothing is deleted.
+  `~/.claude/sessions-archive/`, where `pins` deletes them after 90 days.
 - Pinned transcripts are also hard-linked into `~/.claude/pins-backup/`, so they
   outlive Claude Code's own cleanup.
 - This does not change pins or sessions in the Claude app; don't claim it does.
