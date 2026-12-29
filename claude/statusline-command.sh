@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code status line
-# Shows: thread name  dir-name [model]  ctx bar  5h/7d quota bars (sub) or cost (api key)
+# Row 1: thread name  dir-name  model
+# Row 2: ctx bar  5h/7d quota bars (sub) or cost (api key)
 
 input=$(cat)
 
@@ -104,6 +105,7 @@ else
   extra=$(printf '$%.2f' "${cost:-0}")
 fi
 
-printf '%s%s%s%s %s %s%s%s %s %s %s %s\n' "$name" \
-  "$YELLOW" "$dir" "$RESET" "$SEP" "$CYAN" "$model" "$RESET" \
-  "$SEP" "$ctx" "$SEP" "$extra"
+# Two rows, so the bars still fit in a narrow window.
+printf '%s%s%s%s %s %s%s%s\n' "$name" \
+  "$YELLOW" "$dir" "$RESET" "$SEP" "$CYAN" "$model" "$RESET"
+printf '%s %s %s\n' "$ctx" "$SEP" "$extra"
