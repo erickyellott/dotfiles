@@ -36,19 +36,18 @@ What this sets up
   `pins` manages threads on the current machine, from any directory:
 
   ```bash
-  pins                  # pick a pinned thread and resume it
+  pins                  # browse pins, suggestions and the archive
   pins flexo            # resume that one
-  pins suggest          # busy threads that look worth pinning
   pins clean            # archive unpinned threads idle for 7+ days (asks first)
   pins restore          # bring one back
   pins rename <thread> <name>
   ```
 
-  `/pin` does the same from inside Claude. Claude Code deletes transcripts after
-  90 idle days (`cleanupPeriodDays`); pinned and archived threads are kept
-  outside its reach. A hook has Claude name threads and, every 10 messages or
-  on a new day, rename them if the topic has moved on. Names you set yourself
-  are left alone.
+  Suggestions favor busy, recent threads. `/pin` does the same from inside
+  Claude. Claude Code deletes transcripts after 90 idle days
+  (`cleanupPeriodDays`); pinned and archived threads are kept outside its reach.
+  A hook has Claude name threads and, every 10 messages or on a new day, rename
+  them if the topic has moved on. Names you set yourself are left alone.
 - **Pi** — coding agent on local models served from gengar: settings, models, web
   search (Exa), and a purple take on the Claude Code look. Needs Tailscale.
 - **llama.cpp on gengar** — `systemd/llm.service` serves the models tuned in

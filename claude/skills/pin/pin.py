@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Pin, name and tidy Claude Code sessions on this machine.
 
-pins                  pick a pinned thread and resume it
-pins <title>          resume that one
+pins                  browse pins, suggestions and the archive
+pins <title>          resume a pinned thread
 pins list             print pins
-pins suggest          threads that look worth pinning
+pins suggest          print threads that look worth pinning
 pins clean            archive old unpinned threads (asks first)
 pins restore [name]   bring back an archived thread
 pins rename <thread> <name>
@@ -16,13 +16,14 @@ A thread is a session ID, the start of one, or an exact name.
 """
 
 import argparse
+import curses
 import json
+import locale
 import os
 import re
 import shlex
 import shutil
 import socket
-import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -39,6 +40,9 @@ ARCHIVE = CLAUDE / "sessions-archive"
 BACKUP = CLAUDE / "pins-backup"
 
 GRACE_DAYS = 7
+SUGGESTIONS = 5
+MIN_MESSAGES = 5
+HALF_LIFE_DAYS = 14  # how fast an unused thread stops being suggested
 CHECK_EVERY = 10  # messages between checks that a name still fits
 NAME_WORDS = 4
 FILLER = set(
@@ -247,19 +251,22 @@ def find(target, root=PROJECTS):
     return Session(found[ids[0]])
 
 
-def worth_pinning(pins):
+def score(session):
+    """Messages sent, halved for every two weeks since the last one."""
+    days = session.age / timedelta(days=1)
+    return session.prompts * 0.5 ** (days / HALF_LIFE_DAYS)
+
+
+def worth_pinning(pins, sessions=None):
     pinned = {p.get("local") for p in pins}
     dismissed = read_json(DISMISSED, {})
     picks = []
-    for session_id, path in transcripts().items():
-        if session_id in pinned:
-            continue
-        s = Session(path)
-        busy = s.prompts >= 20 or (s.prompts >= 10 and len(s.days) >= 2)
-        seen = dismissed.get(session_id)
-        if busy and not (seen and s.last <= datetime.fromisoformat(seen)):
+    for s in sessions or map(Session, transcripts().values()):
+        seen = dismissed.get(s.id)
+        hidden = seen and s.last <= datetime.fromisoformat(seen)
+        if s.id not in pinned and s.prompts >= MIN_MESSAGES and not hidden:
             picks.append(s)
-    return sorted(picks, key=lambda s: s.prompts, reverse=True)
+    return sorted(picks, key=score, reverse=True)[:SUGGESTIONS]
 
 
 # --- naming -------------------------------------------------------------------
@@ -372,32 +379,6 @@ def hook_name():
         print(json.dumps({"hookSpecificOutput": output}))
 
 
-# --- picking ------------------------------------------------------------------
-
-
-def interactive():
-    return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def pick(rows, header, multi=False, expect=None):
-    """Show {key: label} in fzf. Returns (key pressed, chosen keys)."""
-    if not shutil.which("fzf"):
-        sys.exit("needs fzf: brew install fzf")
-    command = ["fzf", "--delimiter=\t", "--with-nth=2..", "--no-sort"]
-    command += ["--height=~60%", "--reverse", f"--header={header}"]
-    command += ["--multi"] if multi else []
-    command += [f"--expect={expect}"] if expect else []
-    text = "\n".join(f"{key}\t{label}" for key, label in rows.items())
-    result = subprocess.run(
-        command, check=False, input=text, stdout=subprocess.PIPE, text=True
-    )
-    if result.returncode:
-        return None, []
-    lines = result.stdout.splitlines()
-    pressed = lines.pop(0) if expect else None
-    return pressed, [line.split("\t")[0] for line in lines]
-
-
 # --- commands -----------------------------------------------------------------
 
 
@@ -428,13 +409,28 @@ def pin_thread(pins, title, local, remote, cwd):
     save(pins)
     if local:
         back_up(local)
-    show(pins.index(pin) + 1, pin)
+    return pin
 
 
 def pin_session(pins, session, title=None):
     cwd = session.cwd or str(Path.home())
     title = title or session.custom or short_name(session.name)
-    pin_thread(pins, title, session.id, session.remote, cwd)
+    return pin_thread(pins, title, session.id, session.remote, cwd)
+
+
+def unpin(pins, pin):
+    """Returns True if the thread only existed in the backup, now archived."""
+    backup = transcripts(BACKUP).get(pin.get("local"))
+    only_copy = backup and pin["local"] not in transcripts()
+    if only_copy:
+        move(backup, ARCHIVE)
+    elif backup:
+        # Only the extra links go; the thread itself stays in projects/.
+        for part in parts(backup):
+            shutil.rmtree(part) if part.is_dir() else part.unlink()
+    pins.remove(pin)
+    save(pins)
+    return bool(only_copy)
 
 
 def current_session():
@@ -454,13 +450,14 @@ def current_session():
 def cmd_add(args):
     pins = load()
     if args.thread:
-        pin_session(pins, find(args.thread), args.title)
+        pin = pin_session(pins, find(args.thread), args.title)
     elif args.remote:
         if not args.remote.startswith("session_"):
             sys.exit("--remote takes a session_... ID")
-        pin_thread(pins, args.title, None, args.remote, None)
+        pin = pin_thread(pins, args.title, None, args.remote, None)
     else:
-        pin_thread(pins, args.title, *current_session())
+        pin = pin_thread(pins, args.title, *current_session())
+    show(pins.index(pin) + 1, pin)
 
 
 def match_pin(pins, target):
@@ -477,16 +474,8 @@ def match_pin(pins, target):
 def cmd_rm(args):
     pins = load()
     pin = match_pin(pins, args.target)
-    backup = transcripts(BACKUP).get(pin.get("local"))
-    if backup and pin["local"] in transcripts():
-        # Only the extra links go; the thread itself stays in projects/.
-        for part in parts(backup):
-            shutil.rmtree(part) if part.is_dir() else part.unlink()
-    elif backup:
-        move(backup, ARCHIVE)
+    if unpin(pins, pin):
         print("its transcript was only in the pin backup; moved to the archive")
-    pins.remove(pin)
-    save(pins)
     print(f"unpinned: {pin['title']}")
 
 
@@ -502,28 +491,10 @@ def cmd_list(args):
 def open_pin(target):
     pins = load()
     refresh(pins)
-    if target:
-        pin = match_pin(pins, target)
-    else:
-        if not interactive():
-            return cmd_list(None)
-        found = transcripts() | {}
-        backups = transcripts(BACKUP)
-        live = running()
-        rows = []
-        for i, p in enumerate(pins):
-            path = found.get(p.get("local")) or backups.get(p.get("local"))
-            if path:
-                s = Session(path)
-                mark = "  (open)" if s.id in live else ""
-                rows.append((s.last, i, f"{p['title']:<32} {ago(s.age)}{mark}"))
-        if not rows:
-            sys.exit("no pins with a transcript on this machine")
-        rows.sort(reverse=True)
-        _, chosen = pick({i: label for _, i, label in rows}, "resume a pinned thread")
-        if not chosen:
-            return
-        pin = pins[int(chosen[0])]
+    resume(match_pin(pins, target))
+
+
+def resume(pin):
     local = pin.get("local")
     if not local:
         sys.exit(f"not on this machine: https://claude.ai/code/{pin['remote']}")
@@ -536,6 +507,10 @@ def open_pin(target):
         os.chdir(pin["cwd"])
     sys.stdout.flush()
     os.execvp("claude", ["claude", "--resume", local])
+
+
+def interactive():
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def dismiss(sessions):
@@ -552,37 +527,21 @@ def cmd_dismiss(args):
 
 def cmd_suggest(args):
     picks = worth_pinning(load())
+    for s in picks:
+        print(s.row())
     if not picks:
         print("nothing to suggest")
-    elif not interactive():
-        for s in picks:
-            print(s.row())
-    else:
-        by_id = {s.id: s for s in picks}
-        key, chosen = pick(
-            {s.id: s.row() for s in picks},
-            "worth pinning?  tab: select   enter: pin   ctrl-x: dismiss   esc: skip",
-            multi=True,
-            expect="ctrl-x",
-        )
-        if key == "ctrl-x":
-            dismiss([by_id[i] for i in chosen])
-        else:
-            for i in chosen:
-                pin_session(load(), by_id[i])
 
 
 def cmd_clean(args):
-    if interactive():
-        cmd_suggest(args)
     pins = load()
     refresh(pins)
     keep = {p.get("local") for p in pins} | running()
     keep.add(os.environ.get("CLAUDE_CODE_SESSION_ID"))
     old = [Session(p) for i, p in transcripts().items() if i not in keep]
-    old = sorted(
-        (s for s in old if s.age >= timedelta(days=args.days)), key=lambda s: s.age
-    )
+    old = [s for s in old if s.age >= timedelta(days=args.days)]
+    # Busiest first, so one worth pinning isn't buried.
+    old.sort(key=lambda s: s.prompts, reverse=True)
     if not old:
         print("nothing to archive")
         return
@@ -612,14 +571,11 @@ def cmd_restore(args):
         if not archived:
             print("archive is empty")
             return
-        if not interactive():
-            for s in archived:
-                print(s.row())
-            return
-        _, chosen = pick({s.id: s.row() for s in archived}, "restore a thread")
-        if not chosen:
-            return
-        session = next(s for s in archived if s.id == chosen[0])
+        if interactive():
+            return browse(archive=True)
+        for s in archived:
+            print(s.row())
+        return
     bring_back(session.path)
     print(f"restored: {session.name}\n   claude --resume {session.id}")
 
@@ -638,6 +594,287 @@ def cmd_rename(args):
             pin["title"] = pin["name"] = args.name
             save(pins)
     print(f"{session.name} -> {args.name}")
+
+
+# --- browser ------------------------------------------------------------------
+
+
+class Row:
+    def __init__(self, session=None, pin=None):
+        self.session, self.pin = session, pin
+        self.id = session.id if session else pin.get("local") or pin["remote"]
+        self.name = pin["title"] if pin else session.name
+
+
+def wrap_keys(keys, width):
+    lines = [""]
+    for key in keys.split(" "):
+        joined = f"{lines[-1]}  {key}".strip(" ")
+        if lines[-1] and len(joined) > width:
+            lines.append(key)
+        else:
+            lines[-1] = joined
+    return [line.replace("\xa0", " ") for line in lines]
+
+
+class Browser:
+    """The full-screen list. Every change is saved right away and can be undone."""
+
+    # Non-breaking spaces keep each key with its label when the row wraps.
+    KEYS = (
+        "enter\xa0resume p\xa0pin/unpin r\xa0rename a\xa0archive x\xa0hide "
+        "u\xa0undo tab\xa0archived q\xa0quit"
+    )
+    ARCHIVE_KEYS = "enter\xa0restore u\xa0undo tab\xa0back q\xa0quit"
+
+    def __init__(self, archive=False):
+        self.archive = archive
+        self.selected, self.top = 0, 0
+        self.message = ""
+        self.undos = []
+        self.pins = load()
+        refresh(self.pins)
+        self.live = running()
+        self.reload()
+
+    def reload(self):
+        """Read every thread again; only needed after files move."""
+        self.sessions = {i: Session(p) for i, p in transcripts().items()}
+        self.archived = [Session(p) for p in transcripts(ARCHIVE).values()]
+        self.archived.sort(key=lambda s: s.last, reverse=True)
+
+    def sections(self):
+        if self.archive:
+            return [("ARCHIVED", [Row(s) for s in self.archived])]
+        backups = transcripts(BACKUP)
+        pinned = []
+        for pin in self.pins:
+            session = self.sessions.get(pin.get("local"))
+            if not session and pin.get("local") in backups:
+                session = Session(backups[pin["local"]])
+            pinned.append(Row(session, pin))
+        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        pinned.sort(key=lambda r: r.session.last if r.session else oldest, reverse=True)
+        picks = worth_pinning(self.pins, list(self.sessions.values()))
+        return [("PINNED", pinned), ("SUGGESTED", [Row(s) for s in picks])]
+
+    # Drawing
+
+    def run(self, screen):
+        self.screen = screen
+        curses.curs_set(0)
+        curses.use_default_colors()
+        bright = 8 if curses.COLORS >= 16 else 0
+        curses.init_pair(1, curses.COLOR_YELLOW + bright, -1)
+        curses.init_pair(2, curses.COLOR_BLUE + bright, -1)
+        while True:
+            self.draw()
+            key = screen.getch()
+            self.message = ""
+            if key in (ord("q"), 27):
+                return None
+            if chosen := self.press(key):
+                return chosen
+
+    def put(self, y, x, text, style=0):
+        height, width = self.screen.getmaxyx()
+        if 0 <= y < height and x < width - 1:
+            self.screen.addnstr(y, x, text, width - 1 - x, style)
+
+    def draw(self):
+        yellow, blue = curses.color_pair(1), curses.color_pair(2)
+        self.screen.erase()
+        height, width = self.screen.getmaxyx()
+        keys = self.ARCHIVE_KEYS if self.archive else self.KEYS
+        keys = wrap_keys(keys, width - 3)
+        self.message_row = height - 1 - len(keys)
+        self.page = max(1, self.message_row - 1)
+        self.rows, lines, at = [], [], 0
+        for title, rows in self.sections():
+            lines += [("", 0, None)] if lines else []
+            lines.append((f" {title}", blue | curses.A_BOLD, None))
+            lines += [("   nothing here", curses.A_DIM, None)] if not rows else []
+            for row in rows:
+                lines.append(("", 0, row))
+                self.rows.append(row)
+        self.selected = max(0, min(self.selected, len(self.rows) - 1))
+        if self.rows:
+            row = self.rows[self.selected]
+            at = next(i for i, line in enumerate(lines) if line[2] is row)
+        # Keep the selection, and the heading above the first row, in view.
+        low = 0 if self.selected == 0 else at
+        self.top = min(self.top, low)
+        self.top = max(self.top, at - self.page + 1, 0)
+
+        column = max(12, min(40, width - 34))
+        for y, (text, style, row) in enumerate(lines[self.top : self.top + self.page]):
+            if not row:
+                self.put(y, 0, text, style)
+                continue
+            current = self.rows and row is self.rows[self.selected]
+            name = row.name if len(row.name) <= column else row.name[: column - 1] + "…"
+            self.put(y, 1, "›" if current else " ", yellow)
+            self.put(y, 3, name, yellow | curses.A_BOLD if current else 0)
+            detail = "other machine"
+            if s := row.session:
+                detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
+                detail += "  open" if s.id in self.live else ""
+            self.put(y, column + 4, detail, 0 if current else curses.A_DIM)
+        self.put(self.message_row, 1, self.message, yellow)
+        for y, line in enumerate(keys, self.message_row + 1):
+            self.put(y, 1, line, curses.A_DIM)
+        self.screen.refresh()
+
+    # Keys
+
+    def press(self, key):
+        half = self.page // 2
+        moves = {
+            ord("j"): 1,
+            curses.KEY_DOWN: 1,
+            ord("k"): -1,
+            curses.KEY_UP: -1,
+            4: half,  # ctrl-d
+            21: -half,  # ctrl-u
+            ord("g"): -len(self.rows),
+            ord("G"): len(self.rows),
+        }
+        if key in moves:
+            self.selected += moves[key]
+        elif key == ord("\t"):
+            self.archive = not self.archive
+            self.selected = self.top = 0
+        elif key == ord("u"):
+            self.undo()
+        elif self.rows:
+            row = self.rows[self.selected]
+            if key in (10, 13, curses.KEY_ENTER):
+                return self.restore(row) if self.archive else self.open(row)
+            actions = {"p": self.pin, "a": self.stow, "x": self.hide, "r": self.rename}
+            action = actions.get(chr(key)) if 0 < key < 256 else None
+            if action and not self.archive:
+                action(row)
+        return None
+
+    def did(self, message, undo):
+        self.message = f"{message}  (u to undo)"
+        self.undos.append((message, undo))
+
+    def undo(self):
+        if not self.undos:
+            self.message = "nothing to undo"
+            return
+        message, undo = self.undos.pop()
+        undo()
+        self.message = f"undone: {message}"
+
+    def open(self, row):
+        if not row.session:
+            self.message = f"not on this machine: claude.ai/code/{row.pin['remote']}"
+        elif row.id in self.live:
+            self.message = f"{row.name} is already open somewhere"
+        else:
+            cwd = row.session.cwd or str(Path.home())
+            return row.pin or {"local": row.id, "cwd": cwd}
+        return None
+
+    def repin(self, pin, index):
+        self.pins.insert(index, pin)
+        save(self.pins)
+        if pin.get("local"):
+            back_up(pin["local"])
+
+    def pin(self, row):
+        if not row.pin:
+            pin = pin_session(self.pins, row.session)
+            self.did(f"pinned {row.name}", lambda: unpin(self.pins, pin))
+            return
+        index = self.pins.index(row.pin)
+        if unpin(self.pins, row.pin):
+            self.reload()
+        self.did(f"unpinned {row.name}", lambda: self.repin(row.pin, index))
+
+    def stow(self, row):
+        if not row.session or row.id in self.live:
+            reason = "is open" if row.session else "isn't on this machine"
+            self.message = f"can't archive: {row.name} {reason}"
+            return
+        index = self.pins.index(row.pin) if row.pin else None
+        stowed = row.pin and unpin(self.pins, row.pin)
+        if not stowed:
+            move(row.session.path, ARCHIVE)
+
+        def undo():
+            move(transcripts(ARCHIVE)[row.id], PROJECTS)
+            if row.pin:
+                self.repin(row.pin, index)
+            self.reload()
+
+        self.reload()
+        self.did(f"archived {row.name}", undo)
+
+    def restore(self, row):
+        path = bring_back(row.session.path)
+
+        def undo():
+            move(path, ARCHIVE)
+            self.reload()
+
+        self.reload()
+        self.did(f"restored {row.name}", undo)
+
+    def hide(self, row):
+        if row.pin:
+            self.message = "that's a pin; p unpins it"
+            return
+        before = read_json(DISMISSED, {})
+        dismiss([row.session])
+        self.did(f"hid {row.name}", lambda: write_json(DISMISSED, before))
+
+    def rename(self, row):
+        if not row.session or row.id not in self.sessions:
+            self.message = "its transcript isn't here to rename"
+            return
+        name = self.ask("name: ", row.name)
+        if not name or name == row.name:
+            return
+        auto = read_json(name_file(row.id), {}).get("auto", False)
+        self.set_name(row, name)
+        self.did(f"renamed to {name}", lambda: self.set_name(row, row.name, auto))
+
+    def set_name(self, row, name, auto=False):
+        set_name(self.sessions[row.id], name, auto)
+        self.sessions[row.id].custom = name
+        for pin in self.pins:
+            if pin.get("local") == row.id:
+                pin["title"] = pin["name"] = name
+                save(self.pins)
+
+    def ask(self, label, text):
+        """A one-line editor on the message row. Escape cancels."""
+        curses.curs_set(1)
+        while True:
+            y = self.message_row
+            self.screen.move(y, 0)
+            self.screen.clrtoeol()
+            self.put(y, 1, label + text, curses.color_pair(1))
+            key = self.screen.get_wch()
+            if key in ("\n", "\r", "\x1b"):
+                curses.curs_set(0)
+                return text.strip() if key != "\x1b" else None
+            if key in ("\x7f", "\b", curses.KEY_BACKSPACE):
+                text = text[:-1]
+            elif key == "\x15":  # ctrl-u
+                text = ""
+            elif isinstance(key, str) and key.isprintable():
+                text += key
+
+
+def browse(archive=False):
+    os.environ.setdefault("ESCDELAY", "25")
+    locale.setlocale(locale.LC_ALL, "")
+    if chosen := curses.wrapper(Browser(archive).run):
+        resume(chosen)
 
 
 def main():
@@ -680,7 +917,9 @@ def main():
     command("hook-name", lambda args: hook_name())
 
     argv = sys.argv[1:]
-    if not argv or (argv[0] not in commands.choices and argv[0][0] != "-"):
+    if not argv:
+        return browse() if interactive() else cmd_list(None)
+    if argv[0] not in commands.choices and not argv[0].startswith("-"):
         return open_pin(" ".join(argv))
     args = parser.parse_args(argv)
     args.run(args)

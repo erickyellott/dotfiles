@@ -13,7 +13,7 @@ pins add "<title>" --thread <thread>    # pin another one on this machine
 pins add "<title>" --remote session_... # pin one from another machine
 pins list
 pins rm <number or title>
-pins suggest                            # unpinned threads worth pinning
+pins suggest                            # busy, recent unpinned threads
 pins dismiss <thread>                   # stop suggesting one
 pins clean [--days 7]                   # preview only, unless given --yes
 pins restore [<thread>]                 # no argument lists the archive
@@ -29,6 +29,7 @@ pins rename <thread> "<name>"
 - For `list`, show each pin as a markdown link to its URL so it can be tapped
   on a phone, with the resume command when there is one.
 - For `rm`, run `list` first unless given an exact title or number.
+- Plain `pins` opens a full-screen browser, so it's for the user, not for you.
 - For `clean`, run `suggest` and the preview, show the user both, and wait for a
   yes before running it with `--yes`. It moves threads to
   `~/.claude/sessions-archive/`; nothing is deleted.
