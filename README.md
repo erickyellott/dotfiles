@@ -43,8 +43,9 @@ What this sets up
   pins rename <thread> <name>
   ```
 
-  Suggestions favor busy, recent threads. `/pin` does the same from inside
-  Claude. Claude Code deletes transcripts after 90 idle days
+  Suggestions favor busy, recent threads. Keys are listed at the bottom of the
+  screen; `a` closes an open thread and archives a closed one. `/pin` does the
+  same from inside Claude. Claude Code deletes transcripts after 90 idle days
   (`cleanupPeriodDays`); pinned and archived threads are kept outside its reach.
   A hook has Claude name threads and, every 10 messages or on a new day, rename
   them if the topic has moved on. Names you set yourself are left alone.

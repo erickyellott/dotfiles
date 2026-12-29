@@ -24,6 +24,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -272,6 +273,20 @@ def jump(state):
     except FileNotFoundError:
         return "it's open, but rex isn't on the PATH"
     return done.stderr.strip().split("\n")[0] if done.returncode else None
+
+
+def stop(state):
+    """Ask an open session's claude process to exit. Returns an error or None."""
+    pid = state["pid"]
+    ps = ["ps", "-o", "command=", "-p", str(pid)]
+    command = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
+    if "claude" not in command:
+        return "its process is already gone"
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as error:
+        return error.strerror
+    return None
 
 
 def find(target, root=PROJECTS):
@@ -659,7 +674,7 @@ class Browser:
 
     # Non-breaking spaces keep each key with its label when the row wraps.
     KEYS = (
-        "enter\xa0open p\xa0pin/unpin r\xa0rename a\xa0archive x\xa0hide "
+        "enter\xa0open p\xa0pin/unpin r\xa0rename a\xa0close/archive x\xa0hide "
         "u\xa0undo tab\xa0archived q\xa0quit"
     )
     ARCHIVE_KEYS = "enter\xa0restore u\xa0undo tab\xa0back q\xa0quit"
@@ -833,7 +848,12 @@ class Browser:
             row = self.rows[self.selected]
             if key in (10, 13, curses.KEY_ENTER):
                 return self.restore(row) if self.archive else self.open(row)
-            actions = {"p": self.pin, "a": self.stow, "x": self.hide, "r": self.rename}
+            actions = {
+                "p": self.pin,
+                "a": self.stow,
+                "x": self.hide,
+                "r": self.rename,
+            }
             action = actions.get(chr(key)) if 0 < key < 256 else None
             if action and not self.archive:
                 action(row)
@@ -882,9 +902,11 @@ class Browser:
         self.did(f"unpinned {row.name}", lambda: self.repin(row.pin, index))
 
     def stow(self, row):
-        if not row.session or row.id in self.live:
-            reason = "is open" if row.session else "isn't on this machine"
-            self.message = f"can't archive: {row.name} {reason}"
+        if row.id in self.live:
+            self.close(row)  # it can be archived once closed
+            return
+        if not row.session:
+            self.message = f"can't archive: {row.name} isn't on this machine"
             return
         index = self.pins.index(row.pin) if row.pin else None
         stowed = row.pin and unpin(self.pins, row.pin)
@@ -936,6 +958,28 @@ class Browser:
             if pin.get("local") == row.id:
                 pin["title"] = pin["name"] = name
                 save(self.pins)
+
+    def close(self, row):
+        state = self.live[row.id]
+        if state.get("status") == "busy" and not self.confirm(
+            f"Claude is still working in {row.name}. Close it? y/n"
+        ):
+            return
+        error = stop(state)
+        self.message = (
+            f"can't close {row.name}: {error}" if error else f"closing {row.name}"
+        )
+        # Usually gone within a second; if not, a later refresh catches it.
+        curses.napms(800)
+        self.tick()
+        self.follow = None
+
+    def confirm(self, question):
+        self.message = question
+        self.draw()
+        self.message = ""
+        self.screen.timeout(-1)
+        return self.screen.getch() == ord("y")
 
     def ask(self, label, text):
         """A one-line editor on the message row. Escape cancels."""
