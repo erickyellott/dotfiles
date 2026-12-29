@@ -17,6 +17,7 @@ A thread is a session ID, the start of one, or an exact name.
 
 import argparse
 import curses
+import functools
 import json
 import locale
 import os
@@ -244,18 +245,29 @@ def running():
     return found
 
 
+@functools.cache
+def where(pid):
+    """Where an open session runs, as (label, Rex pane). Only its process's
+    environment says."""
+    ps = ["ps", "eww", "-o", "command=", "-p", str(pid)]
+    env = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
+    if pane := re.search(r"\bREX_BLOCK=(block:[\w-]+)", env):
+        return "rex", pane[1]
+    # Started from the Claude app or claude.ai through `claude remote-control`.
+    if "CLAUDE_CODE_ENVIRONMENT_KIND=bridge" in env:
+        return "phone", None
+    return "other", None
+
+
 def jump(state):
     """Focus the Rex pane an open session runs in. Returns an error or None."""
-    # The pane is only recorded in the process's environment.
-    ps = ["ps", "eww", "-o", "command=", "-p", str(state["pid"])]
-    env = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
-    pane = re.search(r"\bREX_BLOCK=(block:[\w-]+)", env)
+    _, pane = where(state["pid"])
     if not pane:
         if remote := state.get("bridgeSessionId"):
             return f"not in a Rex tab: claude.ai/code/{remote}"
         return "it's open, but not in a Rex tab"
     try:
-        focus = ["rex", "focus", pane[1]]
+        focus = ["rex", "focus", pane]
         done = subprocess.run(focus, capture_output=True, text=True, check=False)
     except FileNotFoundError:
         return "it's open, but rex isn't on the PATH"
@@ -774,7 +786,7 @@ class Browser:
         self.top = min(self.top, low)
         self.top = max(self.top, at - self.page + 1, 0)
 
-        column = max(12, min(40, width - 34))
+        column = max(12, min(40, width - 41))
         for y, (text, style, row) in enumerate(lines[self.top : self.top + self.page]):
             if not row:
                 self.put(y, 0, text, style)
@@ -787,7 +799,8 @@ class Browser:
             if s := row.session:
                 detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
                 if state := self.live.get(s.id):
-                    detail += "  working" if state.get("status") == "busy" else "  idle"
+                    status = "working" if state.get("status") == "busy" else "idle"
+                    detail += f"  {where(state['pid'])[0]:<5}  {status}"
                     detail += ", pinned" if row.pin else ""
             self.put(y, column + 4, detail, 0 if current else curses.A_DIM)
         self.put(self.message_row, 1, self.message, yellow)
