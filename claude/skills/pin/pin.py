@@ -252,11 +252,11 @@ def where(pid):
     ps = ["ps", "eww", "-o", "command=", "-p", str(pid)]
     env = subprocess.run(ps, capture_output=True, text=True, check=False).stdout
     if pane := re.search(r"\bREX_BLOCK=(block:[\w-]+)", env):
-        return "rex", pane[1]
+        return "local", pane[1]
     # Started from the Claude app or claude.ai through `claude remote-control`.
     if "CLAUDE_CODE_ENVIRONMENT_KIND=bridge" in env:
-        return "phone", None
-    return "other", None
+        return "remote", None
+    return "local", None
 
 
 def jump(state):
@@ -786,7 +786,7 @@ class Browser:
         self.top = min(self.top, low)
         self.top = max(self.top, at - self.page + 1, 0)
 
-        column = max(12, min(40, width - 41))
+        column = max(12, min(40, width - 42))
         for y, (text, style, row) in enumerate(lines[self.top : self.top + self.page]):
             if not row:
                 self.put(y, 0, text, style)
@@ -800,7 +800,7 @@ class Browser:
                 detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
                 if state := self.live.get(s.id):
                     status = "working" if state.get("status") == "busy" else "idle"
-                    detail += f"  {where(state['pid'])[0]:<5}  {status}"
+                    detail += f"  {where(state['pid'])[0]:<6}  {status}"
                     detail += ", pinned" if row.pin else ""
             self.put(y, column + 4, detail, 0 if current else curses.A_DIM)
         self.put(self.message_row, 1, self.message, yellow)
