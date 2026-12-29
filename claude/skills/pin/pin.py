@@ -241,19 +241,34 @@ def where(pid):
     return "local", None
 
 
-def jump(state):
-    """Focus the Rex pane an open session runs in. Returns an error or None."""
-    _, pane = where(state["pid"])
-    if not pane:
-        if remote := state.get("bridgeSessionId"):
-            return f"not in a Rex tab: claude.ai/code/{remote}"
-        return "it's open, but not in a Rex tab"
+def run(*command):
+    """Run a command quietly. Returns an error or None."""
     try:
-        focus = ["rex", "focus", pane]
-        done = subprocess.run(focus, capture_output=True, text=True, check=False)
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
     except FileNotFoundError:
-        return "it's open, but rex isn't on the PATH"
-    return done.stderr.strip().split("\n")[0] if done.returncode else None
+        return f"{command[0]} isn't on the PATH"
+    if done.returncode:
+        return (done.stderr.strip() or "it failed").split("\n")[0]
+    return None
+
+
+def open_page(remote):
+    """Open a session on claude.ai. Returns what happened."""
+    url = f"https://claude.ai/code/{remote}"
+    error = run("open" if sys.platform == "darwin" else "xdg-open", url)
+    return f"{url} ({error})" if error else "opened in the browser"
+
+
+def jump(state):
+    """Go to an open session: its Rex pane, or else its claude.ai page. Returns
+    what happened."""
+    _, pane = where(state["pid"])
+    if pane:
+        error = run("rex", "focus", pane)
+        return f"can't jump: {error}" if error else "jumped to its tab"
+    if remote := state.get("bridgeSessionId"):
+        return open_page(remote)
+    return "it's open, but not in Rex or on claude.ai"
 
 
 def stop(state):
@@ -511,9 +526,11 @@ def open_pin(target):
 def resume(pin):
     local = pin.get("local")
     if not local:
-        sys.exit(f"not on this machine: https://claude.ai/code/{pin['remote']}")
+        print(open_page(pin["remote"]))
+        return
     if state := running().get(local):
-        sys.exit(jump(state))
+        print(jump(state))
+        return
     if local not in transcripts():
         backup = transcripts(BACKUP).get(local)
         if not backup:
@@ -775,9 +792,10 @@ class Browser:
 
     def open(self, row):
         if not row.session:
-            self.message = f"not on this machine: claude.ai/code/{row.pin['remote']}"
+            remote = row.pin.get("remote")
+            self.message = open_page(remote) if remote else "its transcript is gone"
         elif row.id in self.live:
-            self.message = jump(self.live[row.id]) or f"jumped to {row.name}"
+            self.message = f"{row.name}: {jump(self.live[row.id])}"
         else:
             cwd = row.session.cwd or str(Path.home())
             return row.pin or {"local": row.id, "cwd": cwd}

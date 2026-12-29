@@ -37,7 +37,7 @@ What this sets up
 
   ```bash
   pins                  # browse open, pinned and suggested threads
-  pins flexo            # resume that one, or jump to its Rex tab if open
+  pins flexo            # resume that one, or go to it if it's open
   pins clean            # delete every thread that isn't pinned or open (asks first)
   pins rename <thread> <name>
   ```
