@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code status line
-# Row 1: thread name  dir-name  model
-# Row 2: ctx bar  5h/7d quota bars (sub) or cost (api key)
+# Shows: thread name  ctx bar  5h/7d quota bars (sub) or cost (api key)
 
 input=$(cat)
 
-CYAN=$'\033[96m'
 GREEN=$'\033[92m'
-YELLOW=$'\033[93m'
 RESET=$'\033[0m'
 SEP='│'
 
@@ -46,11 +43,6 @@ meter() {
     "$fill" "${content:0:filled}" \
     "$TRACK" "${content:filled}" "$RESET"
 }
-
-# Keep just the family: "Opus 5 (1M context)" -> "opus", "Haiku 4.5" -> "haiku".
-model=$(echo "$input" | jq -r '.model.display_name' |
-  sed -e 's/ *([^)]*)//g' -e 's/ *[0-9][0-9.]*$//' | tr '[:upper:]' '[:lower:]')
-dir=$(basename "$(echo "$input" | jq -r '.workspace.current_dir')")
 
 # The name set with /rename or `pins rename`, else Claude's own title. A new name
 # reaches an open session with its next message.
@@ -105,7 +97,4 @@ else
   extra=$(printf '$%.2f' "${cost:-0}")
 fi
 
-# Two rows, so the bars still fit in a narrow window.
-printf '%s%s%s%s %s %s%s%s\n' "$name" \
-  "$YELLOW" "$dir" "$RESET" "$SEP" "$CYAN" "$model" "$RESET"
-printf '%s %s %s\n' "$ctx" "$SEP" "$extra"
+printf '%s%s %s %s\n' "$name" "$ctx" "$SEP" "$extra"

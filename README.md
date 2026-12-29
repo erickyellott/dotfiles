@@ -28,8 +28,8 @@ What this sets up
   `~/.claude/settings.json` is a symlink, so `/config` and permission
   changes land in this repo.
 
-  The status line shows the thread name, directory, model, and a filling bar for
-  context and quota usage with the percentage printed inside it (green under 50%, yellow to
+  The status line shows the thread name and a filling bar for context and
+  quota usage with the percentage printed inside it (green under 50%, yellow to
   80%, red above). API-key sessions have no quota, so they show accrued cost
   instead.
 
