@@ -624,11 +624,12 @@ class Browser:
     """The full-screen list. Every change is saved right away."""
 
     # Non-breaking spaces keep each key with its label when the row wraps.
-    KEYS = "enter\xa0open p\xa0pin/unpin r\xa0rename c\xa0close q\xa0quit"
+    KEYS = "enter\xa0open p\xa0pin/unpin r\xa0rename c\xa0close /\xa0search q\xa0quit"
 
     def __init__(self):
         self.selected, self.top = 0, 0
         self.message = ""
+        self.query = ""
         self.pins = []
         self.cache = {}
         self.sessions = {}
@@ -681,11 +682,22 @@ class Browser:
         rest = [
             s for i, s in self.sessions.items() if i not in self.live and i not in shown
         ]
-        return [
+        closed = [r for r in pinned if r.id not in self.live]
+        if not self.query:
+            suggested = [Row(s) for s in worth_pinning(rest)]
+            return [("OPEN", opened), ("PINNED", closed), ("SUGGESTED", suggested)]
+        # Searching covers every thread, not just the suggestions.
+        rest.sort(key=lambda s: s.last, reverse=True)
+        words = self.query.lower().split()
+        found = []
+        for title, rows in (
             ("OPEN", opened),
-            ("PINNED", [r for r in pinned if r.id not in self.live]),
-            ("SUGGESTED", [Row(s) for s in worth_pinning(rest)]),
-        ]
+            ("PINNED", closed),
+            ("OTHER", [Row(s) for s in rest]),
+        ):
+            rows = [r for r in rows if all(w in r.name.lower() for w in words)]
+            found += [(title, rows)] if rows else []
+        return found or [("NO MATCHES", [])]
 
     # Drawing
 
@@ -704,6 +716,9 @@ class Browser:
                 self.tick()
                 continue
             self.message = ""
+            if key == 27 and self.query:
+                self.search("")
+                continue
             if key in (ord("q"), 27):
                 return None
             if chosen := self.press(key):
@@ -759,7 +774,8 @@ class Browser:
                     detail += f"  {where(state['pid'])[0]:<6}  {status}"
                     detail += ", pinned" if row.pin else ""
             self.put(y, column + 4, detail, 0 if current else curses.A_DIM)
-        self.put(self.message_row, 1, self.message, yellow)
+        searching = f"/{self.query}  (esc to clear)" if self.query else ""
+        self.put(self.message_row, 1, self.message or searching, yellow)
         for y, line in enumerate(keys, self.message_row + 1):
             self.put(y, 1, line, curses.A_DIM)
         self.screen.refresh()
@@ -780,6 +796,9 @@ class Browser:
         }
         if key in moves:
             self.selected += moves[key]
+        elif key == ord("/"):
+            if self.ask("/", "", changed=self.search) is None:
+                self.search("")
         elif self.rows:
             row = self.rows[self.selected]
             if key in (10, 13, curses.KEY_ENTER):
@@ -808,6 +827,8 @@ class Browser:
         else:
             pin_session(self.pins, row.session)
         self.message = f"{'unpinned' if row.pin else 'pinned'} {row.name}"
+        if self.query:
+            self.follow = row.id  # it moved sections; stay on it
 
     def rename(self, row):
         if not row.session or row.id not in self.sessions:
@@ -848,7 +869,14 @@ class Browser:
         self.screen.timeout(-1)
         return self.screen.getch() == ord("y")
 
-    def ask(self, label, text):
+    def search(self, query):
+        if self.rows and not query:
+            self.follow = self.rows[self.selected].id
+        self.query = query
+        self.selected = self.top = 0
+        self.draw()
+
+    def ask(self, label, text, changed=None):
         """A one-line editor on the message row. Escape cancels."""
         curses.curs_set(1)
         self.screen.timeout(-1)
@@ -867,6 +895,8 @@ class Browser:
                 text = ""
             elif isinstance(key, str) and key.isprintable():
                 text += key
+            if changed:
+                changed(text)
 
 
 def browse():

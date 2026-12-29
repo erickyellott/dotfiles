@@ -42,8 +42,8 @@ What this sets up
   pins rename <thread> <name>
   ```
 
-  Suggestions favor busy, recent threads. `/pin` pins the current thread from
-  inside Claude.
+  Suggestions favor busy, recent threads, and `/` searches all of them by name.
+  `/pin` pins the current thread from inside Claude.
 
   Pinned threads are kept forever. Claude Code deletes the rest after 90 idle
   days (`cleanupPeriodDays`).
