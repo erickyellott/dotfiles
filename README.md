@@ -36,20 +36,17 @@ What this sets up
   `pins` manages threads on the current machine, from any directory:
 
   ```bash
-  pins                  # browse open, pinned, suggested and archived threads
+  pins                  # browse open, pinned and suggested threads
   pins flexo            # resume that one, or jump to its Rex tab if open
-  pins clean            # archive unpinned threads idle for 7+ days (asks first)
-  pins restore          # bring one back
+  pins clean            # delete every thread that isn't pinned or open (asks first)
   pins rename <thread> <name>
   ```
 
-  Suggestions favor busy, recent threads. Keys are listed at the bottom of the
-  screen; `a` closes an open thread and archives a closed one. `/pin` does the
-  same from inside Claude.
+  Suggestions favor busy, recent threads. `/pin` pins the current thread from
+  inside Claude.
 
   Pinned threads are kept forever. Claude Code deletes the rest after 90 idle
-  days (`cleanupPeriodDays`), and `pins` deletes archived ones 90 days after
-  they were archived.
+  days (`cleanupPeriodDays`).
 
   A hook has Claude name threads and, every 10 messages or on a new day, rename
   them if the topic has moved on. Names you set yourself are left alone.

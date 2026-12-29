@@ -1,7 +1,7 @@
 ---
 name: pin
-description: Pin, name, archive and restore Claude Code sessions on this machine with the `pins` command, independent of the app's own pins. Use when the user types /pin or asks to pin, bookmark, unpin, list, rename, clean up, archive or restore sessions or threads.
-argument-hint: "[title] | list | suggest | clean | restore [name] | rename <thread> <name> | rm <number or title>"
+description: Pin, name and clean up Claude Code sessions on this machine with the `pins` command, independent of the app's own pins. Use when the user types /pin or asks to pin, bookmark, unpin, list, rename or clean up sessions or threads.
+argument-hint: "[title] | list | clean | rename <thread> <name> | rm <number or title>"
 ---
 
 Always go through the script; don't edit its files or move transcripts by hand.
@@ -13,10 +13,7 @@ pins add "<title>" --thread <thread>    # pin another one on this machine
 pins add "<title>" --remote session_... # pin one from another machine
 pins list
 pins rm <number or title>
-pins suggest                            # busy, recent unpinned threads
-pins dismiss <thread>                   # stop suggesting one
-pins clean [--days 7]                   # preview only, unless given --yes
-pins restore [<thread>]                 # no argument lists the archive
+pins clean                              # preview only, unless given --yes
 pins rename <thread> "<name>"
 ```
 
@@ -30,9 +27,8 @@ pins rename <thread> "<name>"
   on a phone, with the resume command when there is one.
 - For `rm`, run `list` first unless given an exact title or number.
 - Plain `pins` opens a full-screen browser, so it's for the user, not for you.
-- For `clean`, run `suggest` and the preview, show the user both, and wait for a
-  yes before running it with `--yes`. It moves threads to
-  `~/.claude/sessions-archive/`, where `pins` deletes them after 90 days.
+- `clean` permanently deletes every thread that isn't pinned or open. Always show
+  the user the preview and wait for a yes before running it with `--yes`.
 - Pinned transcripts are also hard-linked into `~/.claude/pins-backup/`, so they
   outlive Claude Code's own cleanup.
 - This does not change pins or sessions in the Claude app; don't claim it does.

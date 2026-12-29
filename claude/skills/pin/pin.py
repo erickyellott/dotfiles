@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
 """Pin, name and tidy Claude Code sessions on this machine.
 
-pins                  browse open, pinned, suggested and archived threads
+pins                  browse open, pinned and suggested threads
 pins <title>          resume a pinned thread, or jump to it if it's open
 pins list             print pins
-pins suggest          print threads that look worth pinning
-pins clean            archive old unpinned threads (asks first)
-pins restore [name]   bring back an archived thread
+pins clean            delete every thread that isn't pinned or open (asks first)
 pins rename <thread> <name>
 pins add <title> [--thread <id or name>]
 pins rm <number or title>
-pins dismiss <thread> stop suggesting it until it's used again
 
 A thread is a session ID, the start of one, or an exact name.
 """
@@ -20,7 +17,6 @@ import curses
 import functools
 import json
 import locale
-import math
 import os
 import re
 import shlex
@@ -35,18 +31,12 @@ from pathlib import Path
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 PROJECTS = CLAUDE / "projects"
 PINS = CLAUDE / "pins.json"
-DISMISSED = CLAUDE / "pins-dismissed.json"
 # One file per session: its message count and the name `pins rename` gave it, so
 # the hook knows when to check and can tell Claude's names from the user's own.
 NAMES = CLAUDE / "pins-names"
-# Outside projects/, so Claude Code's cleanupPeriodDays never reaches them.
-ARCHIVE = CLAUDE / "sessions-archive"
+# Outside projects/, so neither cleanupPeriodDays nor `pins clean` reaches it.
 BACKUP = CLAUDE / "pins-backup"
-# When each thread was archived: {id: timestamp}
-ARCHIVED = ARCHIVE / "archived.json"
 
-GRACE_DAYS = 7
-ARCHIVE_DAYS = 90  # archived threads are deleted this long after archiving
 SUGGESTIONS = 20
 MIN_MESSAGES = 5
 HALF_LIFE_DAYS = 14  # how fast an unused thread stops being suggested
@@ -96,45 +86,9 @@ def files(transcript):
         )
 
 
-def move(transcript, root):
-    dest = root / transcript.parent.name
+def delete(transcript):
     for part in parts(transcript):
-        if (dest / part.name).exists():
-            sys.exit(f"already exists, nothing moved: {dest / part.name}")
-    dest.mkdir(parents=True, exist_ok=True)
-    # Transcript last: if this is interrupted, the thread is still findable.
-    for part in reversed(parts(transcript)):
-        part.rename(dest / part.name)
-    if root == ARCHIVE:
-        dates = read_json(ARCHIVED, {})
-        dates[transcript.stem] = datetime.now(timezone.utc).isoformat()
-        write_json(ARCHIVED, dates)
-    return dest / transcript.name
-
-
-def days_left(dates, session_id):
-    archived = datetime.fromisoformat(dates[session_id])
-    left = archived + timedelta(days=ARCHIVE_DAYS) - datetime.now(timezone.utc)
-    return math.ceil(left / timedelta(days=1))
-
-
-def expire():
-    """Permanently delete threads archived more than ARCHIVE_DAYS ago. One with
-    no recorded date starts its clock now, so it's never deleted early."""
-    found = transcripts(ARCHIVE)
-    if not found:
-        return
-    now = datetime.now(timezone.utc).isoformat()
-    recorded = read_json(ARCHIVED, {})
-    dates = {i: recorded.get(i, now) for i in found}
-    keep = {p.get("local") for p in load()} | set(running())
-    for session_id, path in found.items():
-        if session_id not in keep and days_left(dates, session_id) <= 0:
-            for part in parts(path):
-                shutil.rmtree(part) if part.is_dir() else part.unlink()
-            del dates[session_id]
-    if dates != recorded:
-        write_json(ARCHIVED, dates)
+        shutil.rmtree(part) if part.is_dir() else part.unlink()
 
 
 def back_up(session_id, source=None):
@@ -171,21 +125,15 @@ def refresh(pins):
         save(pins)
 
 
-def bring_back(transcript):
-    """Return an archived or backed-up thread to where claude looks for it."""
-    if transcript.is_relative_to(BACKUP):
-        for file in list(files(transcript)):
-            dest = PROJECTS / file.relative_to(BACKUP)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if not dest.exists():
-                os.link(file, dest)
-        restored = PROJECTS / transcript.relative_to(BACKUP)
-    else:
-        restored = move(transcript, PROJECTS)
-    # Restart the cleanup clock, or the next claude launch could delete it.
-    for file in files(restored):
-        os.utime(file)
-    return restored
+def bring_back(backup):
+    """Put a pinned thread that was cleaned up back where claude looks for it."""
+    for file in files(backup):
+        dest = PROJECTS / file.relative_to(BACKUP)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            os.link(file, dest)
+        # Restart the cleanup clock, or the next claude launch could delete it.
+        os.utime(dest)
 
 
 # --- sessions -----------------------------------------------------------------
@@ -338,18 +286,9 @@ def score(session):
     return session.prompts * 0.5 ** (days / HALF_LIFE_DAYS)
 
 
-def worth_pinning(pins, sessions=None):
-    pinned = {p.get("local") for p in pins}
-    dismissed = read_json(DISMISSED, {})
-    picks = []
-    if sessions is None:
-        sessions = map(Session, transcripts().values())
-    for s in sessions:
-        seen = dismissed.get(s.id)
-        hidden = seen and s.last <= datetime.fromisoformat(seen)
-        if s.id not in pinned and s.prompts >= MIN_MESSAGES and not hidden:
-            picks.append(s)
-    return sorted(picks, key=score, reverse=True)[:SUGGESTIONS]
+def worth_pinning(sessions):
+    busy = [s for s in sessions if s.prompts >= MIN_MESSAGES]
+    return sorted(busy, key=score, reverse=True)[:SUGGESTIONS]
 
 
 # --- naming -------------------------------------------------------------------
@@ -502,18 +441,11 @@ def pin_session(pins, session, title=None):
 
 
 def unpin(pins, pin):
-    """Returns True if the thread only existed in the backup, now archived."""
-    backup = transcripts(BACKUP).get(pin.get("local"))
-    only_copy = backup and pin["local"] not in transcripts()
-    if only_copy:
-        move(backup, ARCHIVE)
-    elif backup:
-        # Only the extra links go; the thread itself stays in projects/.
-        for part in parts(backup):
-            shutil.rmtree(part) if part.is_dir() else part.unlink()
+    if backup := transcripts(BACKUP).get(pin.get("local")):
+        bring_back(backup)
+        delete(backup)  # only the extra links
     pins.remove(pin)
     save(pins)
-    return bool(only_copy)
 
 
 def current_session():
@@ -557,8 +489,7 @@ def match_pin(pins, target):
 def cmd_rm(args):
     pins = load()
     pin = match_pin(pins, args.target)
-    if unpin(pins, pin):
-        print("its transcript was only in the pin backup; moved to the archive")
+    unpin(pins, pin)
     print(f"unpinned: {pin['title']}")
 
 
@@ -584,7 +515,7 @@ def resume(pin):
     if state := running().get(local):
         sys.exit(jump(state))
     if local not in transcripts():
-        backup = transcripts(BACKUP).get(local) or transcripts(ARCHIVE).get(local)
+        backup = transcripts(BACKUP).get(local)
         if not backup:
             sys.exit(f"transcript is gone: {local}")
         bring_back(backup)
@@ -598,73 +529,41 @@ def interactive():
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def dismiss(sessions):
-    dismissed = read_json(DISMISSED, {})
-    dismissed.update({s.id: s.last.isoformat() for s in sessions})
-    write_json(DISMISSED, dismissed)
-
-
-def cmd_dismiss(args):
-    session = find(args.thread)
-    dismiss([session])
-    print(f"won't suggest until it's used again: {session.name}")
-
-
-def cmd_suggest(args):
-    picks = worth_pinning(load())
-    for s in picks:
-        print(s.row())
-    if not picks:
-        print("nothing to suggest")
+def unpinned():
+    keep = {p.get("local") for p in load()} | set(running())
+    keep.add(os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    return {i: p for i, p in transcripts().items() if i not in keep}
 
 
 def cmd_clean(args):
-    expire()
     pins = load()
+    if not pins:
+        sys.exit("nothing is pinned, so this would delete every thread")
     refresh(pins)
-    keep = {p.get("local") for p in pins} | set(running())
-    keep.add(os.environ.get("CLAUDE_CODE_SESSION_ID"))
-    old = [Session(p) for i, p in transcripts().items() if i not in keep]
-    old = [s for s in old if s.age >= timedelta(days=args.days)]
     # Busiest first, so one worth pinning isn't buried.
-    old.sort(key=lambda s: s.prompts, reverse=True)
-    if not old:
-        print("nothing to archive")
+    going = [Session(p) for p in unpinned().values()]
+    going.sort(key=lambda s: s.prompts, reverse=True)
+    if not going:
+        print("already clean")
         return
-    for s in old:
+    for s in going:
         print(s.row())
-    total = sum(s.size for s in old) / 1e6
-    print(f"\n{len(old)} unpinned threads, {total:.0f} MB, idle {args.days}+ days")
+    total = sum(s.size for s in going) / 1e6
+    print(f"\n{len(going)} threads aren't pinned or open ({total:.0f} MB)")
     if not args.yes:
         if not interactive():
-            print("nothing moved; run again with --yes to archive them")
+            print("nothing deleted; run again with --yes to delete them for good")
             return
-        if input(f"move them to {ARCHIVE}? [y/N] ").strip().lower() != "y":
-            print("nothing moved")
+        if input("delete them for good? [y/N] ").strip().lower() != "y":
+            print("nothing deleted")
             return
-    for s in old:
-        move(s.path, ARCHIVE)
-    print(f"archived {len(old)}, to be deleted in {ARCHIVE_DAYS} days")
-    print("bring one back with: pins restore <name>")
-
-
-def cmd_restore(args):
-    if args.thread:
-        session = find(args.thread, ARCHIVE)
-    else:
-        archived = sorted(
-            (Session(p) for p in transcripts(ARCHIVE).values()), key=lambda s: s.age
-        )
-        if not archived:
-            print("archive is empty")
-            return
-        if interactive():
-            return browse(archive=True)
-        for s in archived:
-            print(s.row())
-        return
-    bring_back(session.path)
-    print(f"restored: {session.name}\n   claude --resume {session.id}")
+    # Checked again, in case one was pinned or opened in the meantime.
+    still = unpinned()
+    gone = [s for s in going if s.id in still]
+    for s in gone:
+        delete(s.path)
+        (NAMES / f"{s.id}.json").unlink(missing_ok=True)
+    print(f"deleted {len(gone)}")
 
 
 def cmd_rename(args):
@@ -705,25 +604,18 @@ def wrap_keys(keys, width):
 
 
 class Browser:
-    """The full-screen list. Every change is saved right away and can be undone."""
+    """The full-screen list. Every change is saved right away."""
 
     # Non-breaking spaces keep each key with its label when the row wraps.
-    KEYS = (
-        "enter\xa0open p\xa0pin/unpin r\xa0rename a\xa0close/archive x\xa0hide "
-        "u\xa0undo tab\xa0archived q\xa0quit"
-    )
-    ARCHIVE_KEYS = "enter\xa0restore u\xa0undo tab\xa0back q\xa0quit"
+    KEYS = "enter\xa0open p\xa0pin/unpin r\xa0rename c\xa0close q\xa0quit"
 
-    def __init__(self, archive=False):
-        self.archive = archive
+    def __init__(self):
         self.selected, self.top = 0, 0
         self.message = ""
-        self.undos = []
         self.pins = []
         self.cache = {}
         self.sessions = {}
         self.follow = None  # thread to keep selected when the order changes
-        expire()
         self.reload()
 
     def read(self, path):
@@ -737,12 +629,8 @@ class Browser:
     def reload(self):
         before = self.sessions
         self.sessions = {i: self.read(p) for i, p in transcripts().items()}
-        self.archived = [self.read(p) for p in transcripts(ARCHIVE).values()]
-        self.archived.sort(key=lambda s: s.last, reverse=True)
-        self.dates = read_json(ARCHIVED, {})
         self.live = running()
-        # In place, since undo steps hold on to this list.
-        self.pins[:] = load()
+        self.pins = load()
         ids = [p.get("local") for p in self.pins]
         if any(before.get(i) is not self.sessions.get(i) for i in ids):
             refresh(self.pins)
@@ -756,8 +644,6 @@ class Browser:
             pass  # a file moved or was half-written; the next tick gets it
 
     def sections(self):
-        if self.archive:
-            return [("ARCHIVED", [Row(s) for s in self.archived])]
         backups = transcripts(BACKUP)
         pinned = []
         for pin in self.pins:
@@ -775,11 +661,13 @@ class Browser:
             if i in self.live and i not in shown
         ]
         opened.sort(key=lambda r: r.session.last if r.session else oldest, reverse=True)
-        closed = [s for i, s in self.sessions.items() if i not in self.live]
+        rest = [
+            s for i, s in self.sessions.items() if i not in self.live and i not in shown
+        ]
         return [
             ("OPEN", opened),
             ("PINNED", [r for r in pinned if r.id not in self.live]),
-            ("SUGGESTED", [Row(s) for s in worth_pinning(self.pins, closed)]),
+            ("SUGGESTED", [Row(s) for s in worth_pinning(rest)]),
         ]
 
     # Drawing
@@ -826,10 +714,7 @@ class Browser:
             self.selected = ids.index(self.follow)
         self.follow = None
         self.selected = max(0, min(self.selected, len(self.rows) - 1))
-        keys = self.ARCHIVE_KEYS if self.archive else self.KEYS
-        opened = self.rows and self.rows[self.selected].id in self.live
-        keys = keys.replace("close/archive", "close" if opened else "archive")
-        keys = wrap_keys(keys, width - 3)
+        keys = wrap_keys(self.KEYS, width - 3)
         self.message_row = height - 1 - len(keys)
         self.page = max(1, self.message_row - 1)
         if self.rows:
@@ -852,8 +737,6 @@ class Browser:
             detail = "other machine"
             if s := row.session:
                 detail = f"{ago(s.age):>8}  {s.prompts:>4} msgs"
-                if self.archive and s.id in self.dates:
-                    detail += f"  deletes in {days_left(self.dates, s.id)}d"
                 if state := self.live.get(s.id):
                     status = "working" if state.get("status") == "busy" else "idle"
                     detail += f"  {where(state['pid'])[0]:<6}  {status}"
@@ -880,37 +763,15 @@ class Browser:
         }
         if key in moves:
             self.selected += moves[key]
-        elif key == ord("\t"):
-            self.archive = not self.archive
-            self.selected = self.top = 0
-        elif key == ord("u"):
-            self.undo()
         elif self.rows:
             row = self.rows[self.selected]
             if key in (10, 13, curses.KEY_ENTER):
-                return self.restore(row) if self.archive else self.open(row)
-            actions = {
-                "p": self.pin,
-                "a": self.stow,
-                "x": self.hide,
-                "r": self.rename,
-            }
+                return self.open(row)
+            actions = {"p": self.pin, "r": self.rename, "c": self.close}
             action = actions.get(chr(key)) if 0 < key < 256 else None
-            if action and not self.archive:
+            if action:
                 action(row)
         return None
-
-    def did(self, message, undo):
-        self.message = f"{message}  (u to undo)"
-        self.undos.append((message, undo))
-
-    def undo(self):
-        if not self.undos:
-            self.message = "nothing to undo"
-            return
-        message, undo = self.undos.pop()
-        undo()
-        self.message = f"undone: {message}"
 
     def open(self, row):
         if not row.session:
@@ -922,64 +783,13 @@ class Browser:
             return row.pin or {"local": row.id, "cwd": cwd}
         return None
 
-    def unpin(self, session_id):
-        for pin in [p for p in self.pins if p.get("local") == session_id]:
-            unpin(self.pins, pin)
-
-    def repin(self, pin, index):
-        self.pins.insert(index, pin)
-        save(self.pins)
-        if pin.get("local"):
-            back_up(pin["local"])
-
     def pin(self, row):
-        if not row.pin:
-            pin_session(self.pins, row.session)
-            self.did(f"pinned {row.name}", lambda: self.unpin(row.id))
-            return
-        index = self.pins.index(row.pin)
-        if unpin(self.pins, row.pin):
-            self.reload()
-        self.did(f"unpinned {row.name}", lambda: self.repin(row.pin, index))
-
-    def stow(self, row):
-        if row.id in self.live:
-            self.close(row)  # it can be archived once closed
-            return
-        if not row.session:
-            self.message = f"can't archive: {row.name} isn't on this machine"
-            return
-        index = self.pins.index(row.pin) if row.pin else None
-        stowed = row.pin and unpin(self.pins, row.pin)
-        if not stowed:
-            move(row.session.path, ARCHIVE)
-
-        def undo():
-            move(transcripts(ARCHIVE)[row.id], PROJECTS)
-            if row.pin:
-                self.repin(row.pin, index)
-            self.reload()
-
-        self.reload()
-        self.did(f"archived {row.name}", undo)
-
-    def restore(self, row):
-        path = bring_back(row.session.path)
-
-        def undo():
-            move(path, ARCHIVE)
-            self.reload()
-
-        self.reload()
-        self.did(f"restored {row.name}", undo)
-
-    def hide(self, row):
         if row.pin:
-            self.message = "that's a pin; p unpins it"
-            return
-        before = read_json(DISMISSED, {})
-        dismiss([row.session])
-        self.did(f"hid {row.name}", lambda: write_json(DISMISSED, before))
+            unpin(self.pins, row.pin)
+            self.reload()
+        else:
+            pin_session(self.pins, row.session)
+        self.message = f"{'unpinned' if row.pin else 'pinned'} {row.name}"
 
     def rename(self, row):
         if not row.session or row.id not in self.sessions:
@@ -988,20 +798,18 @@ class Browser:
         name = self.ask("name: ", row.name)
         if not name or name == row.name:
             return
-        auto = read_json(name_file(row.id), {}).get("auto", False)
-        self.set_name(row, name)
-        self.did(f"renamed to {name}", lambda: self.set_name(row, row.name, auto))
-
-    def set_name(self, row, name, auto=False):
-        set_name(self.sessions[row.id], name, auto)
+        set_name(self.sessions[row.id], name)
         self.sessions[row.id].custom = name
-        for pin in self.pins:
-            if pin.get("local") == row.id:
-                pin["title"] = pin["name"] = name
-                save(self.pins)
+        if row.pin:
+            row.pin["title"] = row.pin["name"] = name
+            save(self.pins)
+        self.message = f"renamed to {name}"
 
     def close(self, row):
-        state = self.live[row.id]
+        state = self.live.get(row.id)
+        if not state:
+            self.message = f"{row.name} isn't open"
+            return
         if state.get("status") == "busy" and not self.confirm(
             f"Claude is still working in {row.name}. Close it? y/n"
         ):
@@ -1043,10 +851,10 @@ class Browser:
                 text += key
 
 
-def browse(archive=False):
+def browse():
     os.environ.setdefault("ESCDELAY", "25")
     locale.setlocale(locale.LC_ALL, "")
-    if chosen := curses.wrapper(Browser(archive).run):
+    if chosen := curses.wrapper(Browser().run):
         resume(chosen)
 
 
@@ -1071,15 +879,7 @@ def main():
     )
     command("rm", cmd_rm, (["target"], {}))
     command("list", cmd_list)
-    command("suggest", cmd_suggest)
-    command("dismiss", cmd_dismiss, (["thread"], {}))
-    command(
-        "clean",
-        cmd_clean,
-        (["--days"], {"type": int, "default": GRACE_DAYS}),
-        (["--yes"], {"action": "store_true"}),
-    )
-    command("restore", cmd_restore, (["thread"], {"nargs": "?"}))
+    command("clean", cmd_clean, (["--yes"], {"action": "store_true"}))
     command(
         "rename",
         cmd_rename,
