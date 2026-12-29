@@ -428,15 +428,17 @@ def show(number, pin):
 
 
 def pin_thread(pins, title, local, remote, cwd):
-    pin = next(
-        (
-            p
-            for p in pins
-            if (local and p.get("local") == local)
-            or (remote and p.get("remote") == remote)
-        ),
-        None,
-    )
+    # Threads run in the same terminal can share a remote ID, so it only
+    # identifies a pin when one side has no local ID.
+    pin = None
+    for p in pins:
+        if local and p.get("local"):
+            same = p["local"] == local
+        else:
+            same = remote and p.get("remote") == remote
+        if same:
+            pin = p
+            break
     if pin is None:
         pin = {"host": socket.gethostname().split(".")[0]}
         pins.append(pin)
@@ -552,6 +554,17 @@ def unpinned():
     return {i: p for i, p in transcripts().items() if i not in keep}
 
 
+def flush(sessions):
+    """Delete threads for good. Returns how many went."""
+    # Checked again, in case one was pinned or opened since they were listed.
+    still = unpinned()
+    gone = [s for s in sessions if s.id in still]
+    for s in gone:
+        delete(s.path)
+        (NAMES / f"{s.id}.json").unlink(missing_ok=True)
+    return len(gone)
+
+
 def cmd_clean(args):
     pins = load()
     if not pins:
@@ -574,13 +587,7 @@ def cmd_clean(args):
         if input("delete them for good? [y/N] ").strip().lower() != "y":
             print("nothing deleted")
             return
-    # Checked again, in case one was pinned or opened in the meantime.
-    still = unpinned()
-    gone = [s for s in going if s.id in still]
-    for s in gone:
-        delete(s.path)
-        (NAMES / f"{s.id}.json").unlink(missing_ok=True)
-    print(f"deleted {len(gone)}")
+    print(f"deleted {flush(going)}")
 
 
 def cmd_rename(args):
@@ -624,12 +631,14 @@ class Browser:
     """The full-screen list. Every change is saved right away."""
 
     # Non-breaking spaces keep each key with its label when the row wraps.
-    KEYS = "enter\xa0open p\xa0pin/unpin r\xa0rename c\xa0close /\xa0search q\xa0quit"
+    KEYS = "enter\xa0open p\xa0pin/unpin r\xa0rename c\xa0close /\xa0search D\xa0clean q\xa0quit"
+    CLEAN_KEYS = "y\xa0delete\xa0all p\xa0pin\xa0to\xa0keep n\xa0back"
 
     def __init__(self):
         self.selected, self.top = 0, 0
         self.message = ""
         self.query = ""
+        self.cleaning = False  # reviewing what a clean would delete
         self.pins = []
         self.cache = {}
         self.sessions = {}
@@ -662,6 +671,12 @@ class Browser:
             pass  # a file moved or was half-written; the next tick gets it
 
     def sections(self):
+        if self.cleaning:
+            ids = unpinned()
+            rows = [Row(s) for i, s in self.sessions.items() if i in ids]
+            # Busiest first, so one worth pinning isn't buried.
+            rows.sort(key=lambda r: r.session.prompts, reverse=True)
+            return [(f"DELETE THESE {len(rows)} THREADS FOR GOOD?", rows)]
         backups = transcripts(BACKUP)
         pinned = []
         for pin in self.pins:
@@ -716,6 +731,9 @@ class Browser:
                 self.tick()
                 continue
             self.message = ""
+            if self.cleaning and key in (ord("n"), ord("q"), 27):
+                self.review(False)
+                continue
             if key == 27 and self.query:
                 self.search("")
                 continue
@@ -746,7 +764,7 @@ class Browser:
             self.selected = ids.index(self.follow)
         self.follow = None
         self.selected = max(0, min(self.selected, len(self.rows) - 1))
-        keys = wrap_keys(self.KEYS, width - 3)
+        keys = wrap_keys(self.CLEAN_KEYS if self.cleaning else self.KEYS, width - 3)
         self.message_row = height - 1 - len(keys)
         self.page = max(1, self.message_row - 1)
         if self.rows:
@@ -796,6 +814,19 @@ class Browser:
         }
         if key in moves:
             self.selected += moves[key]
+        elif self.cleaning:
+            if key == ord("p") and self.rows:
+                self.pin(self.rows[self.selected])
+            elif key == ord("y"):
+                count = flush([row.session for row in self.rows])
+                self.reload()
+                self.review(False)
+                self.message = f"deleted {count} threads"
+        elif key == ord("D"):
+            if self.pins:
+                self.review(True)
+            else:
+                self.message = "nothing is pinned, so this would delete every thread"
         elif key == ord("/"):
             if self.ask("/", "", changed=self.search) is None:
                 self.search("")
@@ -868,6 +899,11 @@ class Browser:
         self.message = ""
         self.screen.timeout(-1)
         return self.screen.getch() == ord("y")
+
+    def review(self, on):
+        self.cleaning = on
+        self.query = ""
+        self.selected = self.top = 0
 
     def search(self, query):
         if self.rows and not query:
