@@ -786,7 +786,7 @@ class Browser:
         self.top = min(self.top, low)
         self.top = max(self.top, at - self.page + 1, 0)
 
-        column = max(12, min(40, width - 42))
+        column = max(18, min(40, width - 50))
         for y, (text, style, row) in enumerate(lines[self.top : self.top + self.page]):
             if not row:
                 self.put(y, 0, text, style)
