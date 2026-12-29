@@ -4,7 +4,7 @@
 
 input=$(cat)
 
-PINK=$'\033[38;2;255;175;215m'
+PINK=$'\033[38;2;216;160;192m' # the theme's pink, #d8a0c0
 RESET=$'\033[0m'
 SEP='│'
 
