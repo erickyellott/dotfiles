@@ -40,7 +40,7 @@ ARCHIVE = CLAUDE / "sessions-archive"
 BACKUP = CLAUDE / "pins-backup"
 
 GRACE_DAYS = 7
-SUGGESTIONS = 5
+SUGGESTIONS = 20
 MIN_MESSAGES = 5
 HALF_LIFE_DAYS = 14  # how fast an unused thread stops being suggested
 CHECK_EVERY = 10  # messages between checks that a name still fits
