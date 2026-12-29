@@ -1,26 +1,35 @@
-# The moon at tonight's real phase, drawn in braille.
+# The moon at tonight's real phase, in this machine's color (host_color.fish).
+# Shaded where the terminal has truecolor, flat braille elsewhere.
 #
 #   set -U moon_greeting 0    turn it off
 #   set -U moon_aspect 2.4    cell height : width, if the moon looks oblong
-#   set -U moon_color d54e53  any hex, or a fish color name
+#   set -U moon_color d54e53  any hex, or a fish color name (flat braille)
 #
-# Rendering costs ~100ms, so the result is cached per day and per size.
+# Rendering costs ~100ms, so the result is cached per day, size and color.
 function fish_greeting --description "The moon at its current phase"
     set -q moon_greeting; and test "$moon_greeting" = 0; and return
 
     set -l aspect 2.35
     set -q moon_aspect; and set aspect $moon_aspect
 
-    # Width, padding and colour all live in `moon` itself; only aspect is passed through.
+    set -l color (host_color --hex)
+    set -q moon_color; and set color (string replace -r '^#' '' -- $moon_color)
+
+    set -l shade none
+    if contains -- "$COLORTERM" truecolor 24bit; and string match -qri '^[0-9a-f]{6}$' -- $color
+        set shade $color
+    end
+
+    # Width and padding live in `moon` itself.
     set -l dir $HOME/.cache/moon
-    set -l cache $dir/(date +%F)-$aspect.txt
+    set -l cache $dir/(date +%F)-$aspect-$shade.txt
 
     if not test -s $cache
         command -q moon; or return
         command mkdir -p $dir
         # Write via a pid-suffixed temp so two shells starting at once cannot
         # read a half-written moon.
-        if command moon --aspect $aspect >$cache.$fish_pid 2>/dev/null
+        if command moon --aspect $aspect --color $shade >$cache.$fish_pid 2>/dev/null
             command mv -f $cache.$fish_pid $cache
         else
             command rm -f $cache.$fish_pid
@@ -28,9 +37,6 @@ function fish_greeting --description "The moon at its current phase"
         end
         command find $dir -name '*.txt' -mtime +1 -delete 2>/dev/null
     end
-
-    set -l color 7aa6da
-    set -q moon_color; and set color $moon_color
 
     set_color $color
     command cat $cache

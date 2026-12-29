@@ -3,15 +3,7 @@ function fish_prompt
 
     # Always shown: shells on a remote Rex host don't set SSH_TTY.
     set -l host (prompt_hostname)
-    set -l host_color cyan
-    switch $host
-        case butterfree
-            set host_color yellow
-        case shellder
-            set host_color green
-        case gengar
-            set host_color magenta
-    end
+    set -l host_color (host_color)
 
     # A colored block over SSH, plain colored text otherwise.
     if test -n "$SSH_TTY"

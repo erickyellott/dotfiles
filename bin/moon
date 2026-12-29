@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Print the current phase of the Moon as braille.
+"""Print the current phase of the Moon.
 
-The same map is baked into nvim/lua/plugins/dashboard.lua.
+In color it is shaded with quadrant blocks (needs a truecolor terminal);
+without, it is dithered braille. The same map is baked into nvim/lua/plugins/dashboard.lua.
 """
 
 import argparse
@@ -15,6 +16,7 @@ EARTHSHINE = 0.06  # the unlit limb, lit by light bounced off Earth
 BLOCK, COLS, ASPECT = 80, 58, 2.35
 PAD, VPAD = (BLOCK - COLS) // 2, 2
 COLOR = "7aa6da"
+BACKGROUND = (0x12, 0x12, 0x12)  # what the shadows fade to; ghostty's background
 SYNODIC = 29.530588853
 NEW_MOON_JD = 2451550.1  # 2000-01-06 18:14 UTC
 
@@ -236,6 +238,83 @@ def draw(cols, phase, aspect):
     return lines
 
 
+def shade(cols, phase, aspect):
+    """Brightness on a grid of 2x2 pixels per cell; None is off the disc."""
+    rows = int(round(cols / aspect))
+    if rows % 2 == 0:
+        rows += 1
+    W, H = cols * 2, rows * 2
+    lx, lz = math.sin(math.radians(phase)), math.cos(math.radians(phase))
+
+    grid = []
+    for y in range(H):
+        line = []
+        for x in range(W):
+            total = hits = 0
+            for sx, sy in ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)):
+                u, v = (x + sx) / W * 2 - 1, (y + sy) / H * 2 - 1
+                d2 = u * u + v * v
+                if d2 > 1:
+                    continue
+                ch = ALBEDO[int((v + 1) * 0.5 * N)][int((u + 1) * 0.5 * N)]
+                if ch == " ":
+                    continue
+                t = int(ch, 16) / 15.0
+                dot = max(u * lx + math.sqrt(1 - d2) * lz, 0)
+                total += (0.16 + 0.84 * t) * dot ** 0.45 + EARTHSHINE * (0.3 + t)
+                hits += 1
+            line.append(total / hits if hits >= 2 else None)
+        grid.append(line)
+    return grid
+
+
+def tint(level, rgb):
+    """Background -> rgb -> nearly white, as "r;g;b"."""
+    level = min(1.0, level * 1.25)
+    if level < 0.7:
+        k = level / 0.7
+        return "%d;%d;%d" % tuple(b + (c - b) * k for b, c in zip(BACKGROUND, rgb))
+    k = (level - 0.7) / 0.3 * 0.75
+    return "%d;%d;%d" % tuple(c + (255 - c) * k for c in rgb)
+
+
+# Indexed by which quarters are filled: 1 top left, 2 top right, 4 bottom
+# left, 8 bottom right.
+QUADRANTS = " \u2598\u259d\u2580\u2596\u258c\u259e\u259b\u2597\u259a\u2590\u259c\u2584\u2599\u259f\u2588"
+
+
+def draw_shaded(cols, phase, aspect, rgb):
+    """Each cell's four pixels, as the two colors that fit them best."""
+    grid = shade(cols, phase, aspect)
+    lines = []
+    for top, bottom in zip(grid[::2], grid[1::2]):
+        cells = []
+        for c in range(0, cols * 2, 2):
+            px = (top[c], top[c + 1], bottom[c], bottom[c + 1])
+            lit = sorted(p for p in px if p is not None)
+            if not lit:
+                cells.append(" ")
+                continue
+            if len(lit) < 4:  # the edge: leave the terminal's own background
+                m = sum(1 << i for i, p in enumerate(px) if p is not None)
+                cells.append("\x1b[38;2;%sm%s\x1b[0m" % (
+                    tint(sum(lit) / len(lit), rgb), QUADRANTS[m]))
+                continue
+            best = None
+            for k in (1, 2, 3):
+                lo, hi = sum(lit[:k]) / k, sum(lit[k:]) / (4 - k)
+                err = (sum((p - lo) ** 2 for p in lit[:k])
+                       + sum((p - hi) ** 2 for p in lit[k:]))
+                if best is None or err < best[0]:
+                    best = (err, lit[k], lo, hi)
+            _, cut, lo, hi = best
+            m = sum(1 << i for i, p in enumerate(px) if p >= cut)
+            cells.append("\x1b[38;2;%s;48;2;%sm%s\x1b[0m" % (
+                tint(hi, rgb), tint(lo, rgb), QUADRANTS[m]))
+        lines.append("".join(cells).rstrip())
+    return lines
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--cols", type=int, default=COLS, help="width in cells")
@@ -251,17 +330,31 @@ def main():
                    help="blank rows above and below")
     p.add_argument("--no-caption", action="store_true")
     p.add_argument("--color", default="auto",
-                   help="hex like 7aa6da, or 'none'. The default, 'auto', "
-                        "colors only when stdout is a terminal, so piping to a "
-                        "file or into the greeting's cache stays plain text.")
+                   help="hex like 7aa6da for a shaded moon, or 'none' for plain "
+                        "braille. The default, 'auto', shades only when stdout "
+                        "is a terminal.")
     a = p.parse_args()
 
     age = moon_age(a.at)
     phase = a.phase if a.phase is not None else age_to_phase(age)
-    lines = draw(max(8, a.cols), phase, a.aspect)
+    color = a.color
+    if color == "auto":
+        color = COLOR if sys.stdout.isatty() else "none"
+    rgb = None
+    if color != "none":
+        h = color.lstrip("#")
+        rgb = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+    cols = max(8, a.cols)
+    if rgb:
+        lines = draw_shaded(cols, phase, a.aspect, rgb)
+    else:
+        lines = draw(cols, phase, a.aspect)
     if not a.no_caption:
-        cap = caption(age)
-        lines += ["", cap.center(a.cols).rstrip()]
+        cap = caption(age).center(a.cols).rstrip()
+        if rgb:
+            cap = "\x1b[38;2;%d;%d;%dm%s\x1b[0m" % (rgb + (cap,))
+        lines += ["", cap]
 
     if a.pad > 0:
         margin = " " * a.pad
@@ -269,15 +362,7 @@ def main():
     if a.vpad > 0:
         lines = [""] * a.vpad + lines + [""] * a.vpad
 
-    body = "\n".join(lines)
-    color = a.color
-    if color == "auto":
-        color = COLOR if sys.stdout.isatty() else "none"
-    if color != "none":
-        h = color.lstrip("#")
-        rgb = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
-        body = "\x1b[38;2;%d;%d;%dm%s\x1b[0m" % (rgb + (body,))
-    print(body)
+    print("\n".join(lines))
 
 
 if __name__ == "__main__":
