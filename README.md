@@ -161,31 +161,3 @@ Still to do by hand
   ```bash
   atuin import auto
   ```
-
-- **Claude Code Remote Control** — lets the phone app start _new_ sessions on a
-  machine; needs a `claude remote-control` host process alive full time.
-  `install.sh` links and starts it on every machine (not with `--links-only`).
-  It runs with `--permission-mode bypassPermissions`. To turn it off on one
-  machine:
-
-  ```bash
-  # linux
-  systemctl --user disable --now claude-remote-control
-  systemctl --user disable --now claude-remote-control-restart.path
-
-  # macos
-  launchctl bootout gui/$(id -u)/com.erickyellott.claude-remote-control
-  launchctl bootout gui/$(id -u)/com.erickyellott.claude-remote-control-restart
-  launchctl bootout gui/$(id -u)/com.erickyellott.claude-remote-control-logrotate
-  ```
-
-  A re-run of `install.sh` starts it again.
-
-  The `-restart` units restart the server after `brew upgrade` (macOS) or
-  `mise upgrade` (Linux) replaces claude. Without them, new sessions fail with
-  "Remote Control didn't finish connecting".
-
-  On a laptop, `caffeine` (in `brew/Brewfile.macos`) keeps the Mac from dropping
-  off when it sleeps. Logs are `journalctl --user -u claude-remote-control` on
-  Linux and `~/Library/Logs/claude-remote-control.log` on macOS, where the
-  `-logrotate` agent rotates it hourly past 10 MB and keeps one old copy.

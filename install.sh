@@ -258,38 +258,12 @@ link_all() {
   # Outbound SSH: usernames differ per machine.
   link ssh/config "$HOME/.ssh/config"
 
-  # Started later by enable_remote_control.
-  if [[ "$OS" == macos ]]; then
-    link launchd/com.erickyellott.claude-remote-control.plist \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control.plist"
-    link launchd/com.erickyellott.claude-remote-control-restart.plist \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control-restart.plist"
-    link launchd/com.erickyellott.claude-remote-control-logrotate.plist \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control-logrotate.plist"
-    unlink_file "$HOME/.config/systemd/user/claude-remote-control.service"
-    unlink_file "$HOME/.config/systemd/user/claude-remote-control-restart.path"
-    unlink_file \
-      "$HOME/.config/systemd/user/claude-remote-control-restart.service"
-  else
-    link systemd/claude-remote-control.service \
-      "$HOME/.config/systemd/user/claude-remote-control.service"
-    link systemd/claude-remote-control-restart.path \
-      "$HOME/.config/systemd/user/claude-remote-control-restart.path"
-    link systemd/claude-remote-control-restart.service \
-      "$HOME/.config/systemd/user/claude-remote-control-restart.service"
-    # Model server. Needs the models in place; see README.
-    if [[ "$(uname -n)" == gengar ]]; then
-      link systemd/llm.service "$HOME/.config/systemd/user/llm.service"
-      link llm/models.ini "$HOME/models/models.ini"
-      link llm/mise.toml "$HOME/.config/mise/conf.d/llm.toml"
-      link omarchy/uwsm/20-igpu "$HOME/.config/uwsm/env.d/20-igpu"
-    fi
-    unlink_file \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control.plist"
-    unlink_file \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control-restart.plist"
-    unlink_file \
-      "$HOME/Library/LaunchAgents/com.erickyellott.claude-remote-control-logrotate.plist"
+  # Model server. Needs the models in place; see README.
+  if [[ "$(uname -n)" == gengar ]]; then
+    link systemd/llm.service "$HOME/.config/systemd/user/llm.service"
+    link llm/models.ini "$HOME/models/models.ini"
+    link llm/mise.toml "$HOME/.config/mise/conf.d/llm.toml"
+    link omarchy/uwsm/20-igpu "$HOME/.config/uwsm/env.d/20-igpu"
   fi
 
   link atuin/config.toml "$HOME/.config/atuin/config.toml"
@@ -594,42 +568,26 @@ install_parsers() {
 
 # ----------------------------------------------------------------- manual ---
 
-# ---------------------------------------------------------- remote control ---
-
-# After link_all: remoteControlAtStartup in claude/settings.json keeps the
-# server from waiting on the "Enable Remote Control?" prompt.
-enable_remote_control() {
-  phase "Claude Remote Control"
-
+# Stop and unlink the `claude remote-control` service this repo used to install.
+remove_remote_control() {
+  local name=claude-remote-control part label unit
   if [[ "$OS" == macos ]]; then
-    local domain="gui/$(id -u)" label
-    for label in com.erickyellott.claude-remote-control \
-      com.erickyellott.claude-remote-control-restart \
-      com.erickyellott.claude-remote-control-logrotate; do
-      if launchctl print "$domain/$label" >/dev/null 2>&1; then
-        ok "$label loaded"
-      else
-        run launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$label.plist"
-        changed "loaded $label"
+    for part in -restart -logrotate ""; do
+      label="com.erickyellott.$name$part"
+      if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+        run launchctl bootout "gui/$(id -u)/$label"
+        changed "stopped $label"
       fi
+      unlink_file "$HOME/Library/LaunchAgents/$label.plist"
     done
     return
   fi
-
-  if ! command -v systemctl >/dev/null 2>&1; then
-    warn "systemctl unavailable; skipping"
-    return
-  fi
-
-  run systemctl --user daemon-reload
-  local unit
-  for unit in claude-remote-control.service claude-remote-control-restart.path; do
-    if systemctl --user is-enabled --quiet "$unit" 2>/dev/null &&
-      systemctl --user is-active --quiet "$unit" 2>/dev/null; then
-      ok "$unit enabled"
-    else
-      run systemctl --user enable --now "$unit"
-      changed "enabled $unit"
+  for unit in $name-restart.path $name-restart.service $name.service; do
+    if [[ -L "$HOME/.config/systemd/user/$unit" ]]; then
+      run systemctl --user stop "$unit" || true
+      run rm -f "$HOME/.config/systemd/user/"*.wants/"$unit"
+      unlink_file "$HOME/.config/systemd/user/$unit"
+      run systemctl --user daemon-reload || true
     fi
   done
 }
@@ -683,7 +641,7 @@ main() {
       macos_defaults
     fi
     install_parsers
-    enable_remote_control
+    remove_remote_control
     print_manual
   fi
 
