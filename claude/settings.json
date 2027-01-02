@@ -54,6 +54,6 @@
   "skipDangerousModePermissionPrompt": true,
   "theme": "custom:tomorrow-night-bright",
   "autoScrollEnabled": true,
-  "remoteControlAtStartup": true,
+  "remoteControlAtStartup": false,
   "agentPushNotifEnabled": true
 }
