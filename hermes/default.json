@@ -64,13 +64,6 @@
       "row" : 2
     },
     {
-      "app" : "Mimestream",
-      "bundleId" : "com.mimestream.Mimestream",
-      "column" : 2,
-      "hotkey" : "alt+cmd+m",
-      "row" : 3
-    },
-    {
       "app" : "Calendar",
       "bundleId" : "com.apple.iCal",
       "column" : 3,
